@@ -1,85 +1,131 @@
-# Modelo API Backend .Net 9.0 - 2025
+# Modelo API Backend com .NET 10
 
-### AUTOR
-<ins>WEIDERSON MENDES QUEIROZ - ANALISTA DESENVOLVEDOR .NET</ins>
+API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e SQL Server. As rotas são versionadas em `/api/v1` e `/api/v2`.
 
-+ LINKDIN
-www.linkedin.com/in/weiderson
+Esta é a versão de referência com SQL Server, preservada na branch `baseline/sql-server-docker`. A versão com PostgreSQL está na branch `feature/postgresql-docker`.
 
-+ EMAIL
-weidersn@protonmail.com
+## Executar localmente
 
-### RECURSOS
-+ AutoMapper
-+ DTOs
-+ Repository
-+ UnitOfWork
-+ Autenticação e Autorização (JWT)
-+ Versionamento
+Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, [inicie o SQL Server e aplique as migrações](#sql-server-no-docker-e-migrações) na mesma janela antes de executar `dotnet run`.
 
-### VERSÕES
-+ .NET 9.0
-+ ENTITY FRAMEWORK CORE 9.04
-+ MYSQL Server version 8.0.42
-+ Visual Studio 2022
+```powershell
+$bytes = New-Object byte[] 32
+$gerador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $gerador.GetBytes($bytes)
+    $env:Jwt__Key = [Convert]::ToBase64String($bytes)
+} finally {
+    $gerador.Dispose()
+}
+```
 
-### CONFIGURAÇÃO DO BANCO DE DADOS
-Por padrão, a aplicação está configurada em `Program.cs` para usar o banco InMemory (`desafiobackend`). Os dados são temporários e não são gravados no MySQL.
+```powershell
+dotnet run --launch-profile https
+```
 
-Para conectar ao MySQL:
-1. Configure a connection string `ConnectionStrings:DefaultConnection`, preferencialmente pela variável de ambiente `ConnectionStrings__DefaultConnection`. Exemplo para PowerShell:
-   `$env:ConnectionStrings__DefaultConnection = "server=localhost;database=desafiobackend2;user id=SEU_USUARIO;password=SUA_SENHA"`
-2. Em `Program.cs`, substitua o registro InMemory por `builder.Services.AddDbContext<Contexto>();`. O `Contexto` configura o provedor MySQL usando a connection string.
-3. Execute as migrations abaixo para criar/atualizar o banco.
+O perfil `https` disponibiliza a API em [https://localhost:7141](https://localhost:7141) e a documentação em [Swagger](https://localhost:7141/swagger). Se o certificado local ainda não for confiável, execute `dotnet dev-certs https --trust` e tente novamente.
 
-Não coloque senhas reais no README nem faça commit delas no repositório.
+Em desenvolvimento, a API usa InMemory quando `ConnectionStrings__DefaultConnection` está ausente. Os dados desse perfil somem ao reiniciar a aplicação e o endpoint de movimentações retorna `503`. Fora de desenvolvimento, configure a conexão com o SQL Server.
 
-### COMANDO PARA EF MIGRATIONS
-+ dotnet ef migrations add NewMigration 
-+ dotnet ef database update --project ModeloBackEndAPI.csproj
-+ Para popular as tabelas do banco descomente o código referente a "app.Services.CreateScope()" no Program.cs, e rode aplicação.
-+ Em seguida, comente o código novamente. Caso prefira, rode os arquivos .sql para popular o banco.
+## Autenticação com JWT
 
-### CONTA
-+ Será possível excluir a CONTA caso o registro não possua saldo.
-+ Será possível excluir CONTA caso o registro esteja ATIVO.
-+ Será possível editar a CONTA caso o registro esteja coma situação ATIVA.
-+ O download do documento relacionado a conta pode ser realizado através do nome/extensão do arquivo salvo ex. _1224456111626299747.jpg
+O **JWT é o token que você recebe após o login**. Envie esse token nas chamadas seguintes para que a API identifique seu usuário. A chave `Jwt__Key` é usada pela API para assinar e validar os tokens e deve ficar no servidor.
 
-### TRANSAÇÕES
-+ Será possível adicionar TRANSAÇÕES caso a conta não esteja excluída LOGICA/FISICAMENTE.
-+ Será possível adicionar TRANSAÇÕES caso a conta não esteja INATIVA/EXCLUÍDA.
-+ A transação entre contas é informada tanto na busca da conta de ORIGEM quanto na de DESTINO.
-+ Caso ocorra algum erro durante o cadastro da TRANSAÇÃO, o processo é desfeito através de Transaction sem salvar lixo no banco. 
+### 1. Cadastre um usuário
 
-### EXTRATO
-+ A listagem de EXTRATO contém o SALDO na primeira linha e todas as TRANSAÇÕES, incluindo quando uma conta efetua e também recebe uma TRANFERÊNCIA entre CONTAS. 
+Com a API rodando, abra outra janela do PowerShell. O cadastro público usa `POST /api/v1/Usuario` e recebe nome, e-mail e senha no corpo JSON. A senha precisa ter entre 12 e 128 caracteres. Os valores abaixo são exemplos para uso local.
 
-### USUARIOS
-+ Caso execute o método Seed para popular as tabelas. será necessário rodar o método de update para atualizar a senha antes de efetuar o login
+```powershell
+$api = 'https://localhost:7141'
+$email = 'titular@exemplo.invalid'
+$senha = 'Senha-De-Exemplo!42'
+$cadastro = @{ nome = 'Titular de teste'; email = $email; senha = $senha } | ConvertTo-Json
 
-### AUTENTICAÇÃO JWT
-1. Cadastre um usuário pelo endpoint `POST /api/v1/Usuario`.
-2. Faça login pelo endpoint `POST /api/v1/Usuario/Login` usando o mesmo e-mail e senha. A resposta contém o token JWT.
-3. Envie o token no cabeçalho `Authorization` como `Bearer <token>` para chamar endpoints protegidos.
+Invoke-RestMethod "$api/api/v1/Usuario" -Method Post -ContentType 'application/json' -Body $cadastro
+```
 
-No código atual, somente estes métodos exigem autenticação:
-+ `DELETE /api/v2/Conta/{id}` — exclusão física de uma conta.
-+ `DELETE /api/v2/Usuario/{email}` — exclusão física de um usuário.
+### 2. Faça login para receber o token
 
-Os demais endpoints não estão marcados com `[Authorize]` atualmente. Com o banco InMemory, o usuário cadastrado precisa ser criado novamente após reiniciar a aplicação.
+Envie e-mail e senha no corpo JSON para `POST /api/v1/Usuario/Login` ou `POST /api/v2/Usuario/Login`. A resposta contém a propriedade `token`.
 
-### VERSOES V1 E V2
-+ Os endpoints da versão v1 não exige autenticação/autorização (Incluindo os métodos de exclusão lógica.).
-+ Na versão v2, somente os dois métodos de exclusão física listados acima exigem autenticação/autorização.
+```powershell
+$credenciais = @{ email = $email; senha = $senha } | ConvertTo-Json
+$login = Invoke-RestMethod "$api/api/v1/Usuario/Login" -Method Post -ContentType 'application/json' -Body $credenciais
+```
 
-### LINKS EXTERNOS
-+ MYSQL
-https://dev.mysql.com/downloads/installer/
+### 3. Use o token nas chamadas protegidas
 
-+ RECEITAWS
-O sistema consulta a ReceitaWS para obter o nome associado ao CNPJ da conta (não consulta CPF):
-https://receitaws.com.br/v1/cnpj/{cnpj}
+No cabeçalho HTTP `Authorization`, envie `Bearer`, um espaço e o token recebido. O exemplo consulta o usuário autenticado.
 
-+ VISUAL STUDIO
-https://visualstudio.microsoft.com/pt-br/downloads/
+```powershell
+$cabecalhos = @{ Authorization = "Bearer $($login.token)" }
+Invoke-RestMethod "$api/api/v1/Usuario" -Headers $cabecalhos
+```
+
+O token vale por **1 hora**. A API confere a assinatura, o prazo de validade e se a sessão continua ativa. Um token ausente, inválido, vencido ou revogado resulta em `401`. Após trocar a senha, faça login novamente para receber outro token. A exclusão do usuário também revoga a sessão. As verificações de titularidade limitam o acesso às próprias contas, aos anexos e aos extratos.
+
+### Chave e configuração em produção
+
+- Forneça `Jwt__Key` pelo gerenciador de segredos ou pelo ambiente de execução. Use uma chave aleatória com pelo menos 32 bytes e mantenha-a fora do código e do repositório.
+- `Jwt__Issuer` identifica quem emite o token e assume `ModeloBackEndAPI` por padrão. `Jwt__Audience` identifica para quem ele se destina e assume `ModeloBackEndAPI.Clients`.
+- Se uma implantação usou a chave versionada anteriormente, gere uma chave nova. A rotação invalida os tokens assinados com a chave anterior.
+
+## SQL Server no Docker e migrações
+
+Inicie o Docker Desktop com contêineres Linux e gere a chave JWT da seção de execução local. O Compose inicia o SQL Server 2022 Developer em `127.0.0.1:14333` e guarda os dados em um volume. Na primeira execução, o script gera a senha do `sa` em `.env.sqlserver`, um arquivo local ignorado pelo Git. Preserve esse arquivo junto com o volume para reutilizar o banco.
+
+```powershell
+.\Iniciar-SqlServer.ps1
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet tool restore
+dotnet ef database update --project ModeloBackEndAPI.csproj
+```
+
+Com as migrações aplicadas, execute `dotnet run --launch-profile https` na mesma janela. `docker compose --env-file .env.sqlserver stop` para o contêiner e preserva o volume. A conexão com `sa` e `TrustServerCertificate=True` é para o contêiner local. Para outras instâncias, configure a conexão apropriada via `ConnectionStrings__DefaultConnection`.
+
+A migração `IdempotenciaMovimentacoes` cria a tabela usada pelo cabeçalho `Idempotency-Key`. O contêiner inicia com um banco novo. Para usar dados de uma instância anterior, valide o esquema e o histórico de migrações em uma cópia antes de aplicar alterações. Confira duplicidades de e-mail após a normalização, duplicidades de agência e número e os limites de 254 caracteres para e-mail e 20 para agência e número. A migração de acesso gera o `PublicId` dos usuários existentes. Contas legadas precisam do vínculo com o titular verificado em `TitularId` para aparecer na API.
+
+Para permitir chamadas de clientes web em outras origens, configure a lista `Cors:Origins`. A variável `Cors__Origins__0` define a primeira origem permitida.
+
+## Contratos e regras das versões v1 e v2
+
+- `PUT /api/v1/Usuario` recebe `nome`, `senhaAtual` e a nova `senha` em JSON. O campo `email` é opcional. Se enviado, deve corresponder ao usuário autenticado.
+- As transferências debitam a conta de origem do titular autenticado.
+- `POST /api/v1/Transacao` exige o parâmetro `Tipo` na query string. Omitir esse campo retorna `400`.
+- Para poder reenviar uma movimentação após um timeout, envie um valor único no cabeçalho `Idempotency-Key`, como um UUID. Use até 128 caracteres ASCII visíveis, sem vírgulas. Ao reenviar a mesma ordem com a mesma chave, a API devolve `200` sem gravar outro lançamento. A mesma chave com uma ordem diferente retorna `409`. A chave é vinculada ao titular e só fica registrada quando a movimentação é concluída. Use uma nova chave para cada nova ordem.
+- O Swagger em desenvolvimento exibe contratos OpenAPI 3.1 separados em `/swagger/v1/swagger.json` e `/swagger/v2/swagger.json`.
+- O cadastro e a atualização de contas recebem `multipart/form-data` com CNPJ, agência, número, relacionamento e um arquivo JPEG ou PNG de até 5 MiB. A API define o saldo inicial e os campos de controle.
+- Mantenha os anexos disponíveis para as instâncias que atendem a API. Em instalações com várias instâncias, use armazenamento compartilhado. Após uma falha de infraestrutura com resultado de gravação incerto, confira os anexos órfãos contra as referências no banco.
+- As listagens de contas, transações e extratos aceitam `offset` e `limite`. O padrão é 50 itens e o máximo é 100.
+- Listas vazias de contas e transações retornam `200` com `[]`. Se a conta existe e o período está vazio, o extrato retorna `200` com o saldo e sem lançamentos.
+- IDs de conta menores que 1 retornam `400`. Um ID válido sem recurso acessível ao titular retorna `404`. Erros `400`, `404` e `409` das ações são retornados como `application/problem+json`.
+- Depósitos simulados exigem SQL Server em desenvolvimento e `Transacoes__DepositosSimulados=true`. Depósitos em produção dependem de integração com a origem do crédito.
+- A exclusão do usuário é lógica nas duas versões. Qualquer conta com saldo positivo ou negativo bloqueia a operação com `409`. Com todos os saldos zerados, o usuário e suas contas são arquivados, os anexos deixam de estar acessíveis e as transferências compartilhadas seguem no extrato da outra parte enquanto a conta dela estiver ativa.
+- Na exclusão avulsa de conta, saldo diferente de zero retorna `409`. Com saldo zerado, a v1 marca a conta como excluída e a v2 faz a remoção física.
+
+## Testes
+
+```powershell
+dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj
+```
+
+Para incluir os testes relacionais no contêiner, execute o script com `-BancosDeTeste`. Ele cria dois bancos descartáveis e configura `MODELOBACKENDAPI_TEST_SQLSERVER` e `MODELOBACKENDAPI_TEST_LEGACY_SQLSERVER` na sessão. O segundo começa vazio para testar a atualização do esquema anterior.
+
+```powershell
+.\Iniciar-SqlServer.ps1 -BancosDeTeste
+dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj -c Release
+```
+
+## Referências
+
+- [Relatório de auditoria anterior às correções](Docs/auditoria-api.html)
+- [SQL Server no Docker](https://learn.microsoft.com/sql/linux/quickstart-install-connect-docker)
+- [ReceitaWS](https://receitaws.com.br/), consultada pela API para obter o nome associado ao CNPJ.
+- [Visual Studio](https://visualstudio.microsoft.com/pt-br/downloads/)
+
+## Autor
+
+**Weiderson Mendes Queiroz - Analista Desenvolvedor .NET**
+
+- [LinkedIn](https://www.linkedin.com/in/weiderson)
+- [E-mail](mailto:weidersn@protonmail.com)

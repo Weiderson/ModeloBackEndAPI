@@ -1,8 +1,6 @@
 using ModeloBackEndAPI.Application.Enums;
 using Microsoft.EntityFrameworkCore;
-using Swashbuckle.AspNetCore.Annotations;
 using System.Text.Json.Serialization;
-using SwaggerIgnoreAttribute = Swashbuckle.AspNetCore.Annotations.SwaggerIgnoreAttribute;
 
 namespace ModeloBackEndAPI.Application.DTOs
 {
@@ -11,9 +9,7 @@ namespace ModeloBackEndAPI.Application.DTOs
     /// </summary>
     public class ContaDTO
     {
-        //[SwaggerSchema(ReadOnly = true)]
         //[JsonIgnore]
-        //[SwaggerIgnore]
         /// <summary>
         /// Identificador do registro.
         /// </summary>
@@ -22,8 +18,6 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Nome completo associado ao registro.
         /// </summary>
-        [SwaggerSchema(ReadOnly = true)]
-        [SwaggerIgnore]
         public string? NomeCompleto { get; set; }
 
         /// <summary>
@@ -50,26 +44,22 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Situação atual da conta.
         /// </summary>
-        [SwaggerSchema(ReadOnly = true)]
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public Situacao Situacao { get; set; } = new Situacao();
 
         /// <summary>
         /// Data e hora de inclusão do registro.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime DtInclusao { get; set; }
 
         /// <summary>
         /// Data e hora de exclusão lógica do registro, se houver.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime? DtExclusao { get; set; }
 
         /// <summary>
         /// Data e hora da última alteração do registro, se houver.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime? DtAlteracao { get; set; }
 
         /// <summary>
@@ -81,15 +71,11 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Caminho do arquivo associado à conta.
         /// </summary>
-        [SwaggerSchema(ReadOnly = true)]
-        [SwaggerIgnore]
         public string? LocalArquivo { get; set; }
 
         /// <summary>
         /// Saldo atual da conta.
         /// </summary>
-        [SwaggerSchema(ReadOnly = true)]
-        [SwaggerIgnore]
         [Precision(18, 2)]
         public decimal Saldo { get; set; }
     }

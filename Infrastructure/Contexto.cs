@@ -1,4 +1,4 @@
-﻿using ModeloBackEndAPI.Domain.Model;
+using ModeloBackEndAPI.Domain.Model;
 using Microsoft.EntityFrameworkCore;
 
 namespace ModeloBackEndAPI.Infrastructure
@@ -28,8 +28,7 @@ namespace ModeloBackEndAPI.Infrastructure
         {
             if (!optionsBuilder.IsConfigured && !string.IsNullOrWhiteSpace(_connectionString))
             {
-                optionsBuilder.UseMySQL(_connectionString)
-                    .EnableDetailedErrors();
+                optionsBuilder.UseSqlServer(_connectionString);
             }
         }
 
@@ -41,6 +40,13 @@ namespace ModeloBackEndAPI.Infrastructure
             modelBuilder.Entity<Conta>(entity =>
             {
                 entity.HasKey(e => e.Id);
+                entity.Property(e => e.Agencia).HasMaxLength(20);
+                entity.Property(e => e.Numero).HasMaxLength(20);
+                entity.HasIndex(e => new { e.Agencia, e.Numero }).IsUnique();
+                entity.Property(e => e.Saldo).HasPrecision(18, 2).IsConcurrencyToken();
+                entity.Property(e => e.DtExclusao).IsConcurrencyToken();
+                entity.Property(e => e.LocalArquivo).IsConcurrencyToken();
+                entity.Property(e => e.NomeCompleto).IsRequired(false);
             });
 
             modelBuilder.Entity<Transacao>(entity =>
@@ -48,9 +54,21 @@ namespace ModeloBackEndAPI.Infrastructure
                 entity.HasKey(e => e.Id);
             });
 
+            modelBuilder.Entity<IdempotenciaTransacao>(entity =>
+            {
+                entity.ToTable("IdempotenciasTransacao");
+                entity.HasKey(e => new { e.TitularId, e.ChaveHash });
+                entity.Property(e => e.ChaveHash).HasMaxLength(64);
+                entity.Property(e => e.PedidoHash).HasMaxLength(64);
+            });
+
             modelBuilder.Entity<Usuario>(entity =>
             {
                 entity.HasKey(e => e.Id);
+                entity.HasIndex(e => e.PublicId).IsUnique();
+                entity.HasIndex(e => e.EmailNormalizado).IsUnique();
+                entity.Property(e => e.EmailNormalizado).HasMaxLength(254);
+                entity.Property(e => e.SessionId).IsConcurrencyToken();
             });
 
             modelBuilder.Entity<Conta>()

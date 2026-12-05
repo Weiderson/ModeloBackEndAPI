@@ -15,6 +15,8 @@ namespace ModeloBackEndAPI.Domain.Model
         [Key]
         public int? Id { get; set; }
 
+        public Guid? TitularId { get; set; }
+
         /// <summary>
         /// CNPJ associado à conta.
         /// </summary>
@@ -68,8 +70,7 @@ namespace ModeloBackEndAPI.Domain.Model
         /// <summary>
         /// Nome completo associado ao registro.
         /// </summary>
-        [NotMapped]
-        public string NomeCompleto { get; set; } = null!;
+        public string? NomeCompleto { get; set; }
 
         /// <summary>
         /// Transações associadas à conta.

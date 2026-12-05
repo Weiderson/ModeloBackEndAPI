@@ -7,8 +7,8 @@
         {
             "type": "chrome",
             "request": "launch",
-            "name": "Iniciar o Chrome em relação a localhost",
-            "url": "http://localhost:8080",
+            "name": "Abrir Swagger no Chrome (HTTPS)",
+            "url": "https://localhost:7141/swagger",
             "webRoot": "${workspaceFolder}"
         }
     ]

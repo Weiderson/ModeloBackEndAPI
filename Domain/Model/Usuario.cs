@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations.Schema;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ModeloBackEndAPI.Domain.Model
 {
@@ -12,6 +12,10 @@ namespace ModeloBackEndAPI.Domain.Model
         /// Identificador do registro.
         /// </summary>
         public int? Id { get; set; }
+
+        public Guid PublicId { get; set; } = Guid.NewGuid();
+        public Guid SessionId { get; set; } = Guid.NewGuid();
+        public string EmailNormalizado { get; set; } = null!;
 
         /// <summary>
         /// Nome do usuário.

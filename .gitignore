@@ -396,3 +396,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# SQL Server local do Docker Compose
+/.env.sqlserver

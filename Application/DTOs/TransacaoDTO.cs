@@ -1,6 +1,5 @@
-﻿using ModeloBackEndAPI.Application.Enums;
+using ModeloBackEndAPI.Application.Enums;
 using Microsoft.EntityFrameworkCore;
-using Swashbuckle.AspNetCore.Annotations;
 using System.Text.Json.Serialization;
 
 namespace ModeloBackEndAPI.Application.DTOs
@@ -14,7 +13,6 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Identificador do registro.
         /// </summary>
-        [SwaggerIgnore]
         public int? Id { get; set; }
 
         /// <summary>
@@ -47,13 +45,11 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Data e hora de inclusão do registro.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime DtInclusao { get; set; }
 
         /// <summary>
         /// Data e hora de exclusão lógica do registro, se houver.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime? DtExclusao { get; set; }
     }
 }

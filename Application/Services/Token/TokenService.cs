@@ -1,55 +1,26 @@
-﻿using ModeloBackEndAPI.Domain.Model;
 using Microsoft.IdentityModel.Tokens;
+using ModeloBackEndAPI.Domain.Model;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Text;
 
-namespace ModeloBackEndAPI.Application.Services.Token
+namespace ModeloBackEndAPI.Application.Services.Token;
+
+public sealed class TokenService(SymmetricSecurityKey key, string issuer, string audience) : ITokenService
 {
-    /// <summary>
-    /// Representa <c>Token Service</c>.
-    /// </summary>
-    public class TokenService : ITokenService
+    public const string SessionClaim = "session_id";
+
+    public string CriarToken(Usuario usuario)
     {
-        private readonly SymmetricSecurityKey _Key;
-
-        /// <summary>
-        /// Inicializa uma nova instância de <c>Token Service</c>.
-        /// </summary>
-        public TokenService(IConfiguration configuration)
-        {
-            var jwtKey = configuration["Jwt:Key"];
-            if (string.IsNullOrWhiteSpace(jwtKey))
-                throw new InvalidOperationException("Configuration 'Jwt:Key' is required.");
-
-            _Key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
-        }
-
-
-        /// <summary>
-        /// Executa a operação <c>Criar Token</c>.
-        /// </summary>
-        public string CriarToken(Usuario usuario)
-        {
-            var claims = new List<Claim>
-            {
-                new Claim(JwtRegisteredClaimNames.Email, usuario.Email)
-            };
-
-            var creds = new SigningCredentials(_Key, SecurityAlgorithms.HmacSha256);
-
-            var description = new SecurityTokenDescriptor
-            {
-                Subject = new ClaimsIdentity(claims),
-                Expires = DateTime.UtcNow.AddMinutes(60),
-                SigningCredentials = creds
-            };
-
-            var handker = new JwtSecurityTokenHandler();
-
-            var token = handker.CreateToken(description);
-
-            return handker.WriteToken(token);
-        }
+        var token = new JwtSecurityToken(
+            issuer,
+            audience,
+            claims:
+            [
+                new Claim(JwtRegisteredClaimNames.Sub, usuario.PublicId.ToString()),
+                new Claim(SessionClaim, usuario.SessionId.ToString())
+            ],
+            expires: DateTime.UtcNow.AddHours(1),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+        return new JwtSecurityTokenHandler().WriteToken(token);
     }
 }

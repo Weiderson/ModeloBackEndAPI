@@ -1,243 +1,197 @@
-﻿using Asp.Versioning;
-using AutoMapper;
+using Asp.Versioning;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.DTOs;
 using ModeloBackEndAPI.Application.Enums;
+using ModeloBackEndAPI.Application.Services;
 using ModeloBackEndAPI.Domain.Model;
 using ModeloBackEndAPI.Infrastructure;
-using ModeloBackEndAPI.Infrastructure.Repositories;
-using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
-namespace ModeloBackEndAPI.Controllers.v1
+namespace ModeloBackEndAPI.Controllers.v1;
+
+[ApiController]
+[Route("api/v{version:apiVersion}/Transacao")]
+[ApiVersion("1.0")]
+public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambiente, IConfiguration configuracao) : ControllerBase
 {
-    /// <summary>
-    /// Controlador responsável pelas operações de <c>Transacao</c>.
-    /// </summary>
-    [ApiController]
-    [Route("api/v{version:apiVersion}/Transacao")]
-    [ApiVersion("1.0")]
-    public class TransacaoController : ControllerBase
+    private const string CabecalhoIdempotencia = "Idempotency-Key";
+
+    [HttpPost]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<IActionResult> Add([FromQuery] TransacaoInput input,
+        [FromHeader(Name = CabecalhoIdempotencia)] string? chave, CancellationToken cancellationToken)
     {
-        private readonly Contexto _db;
-        private readonly ITransacaoRepository _repository;
-        private readonly ILogger<TransacaoController> _logger;
-        private readonly IMapper _mapper;
-        private readonly IUnitOfWork _transaction;
-        private readonly IBaseRepository _baseRepository;
-
-        /// <summary>
-        /// Inicializa uma nova instância de <c>TransacaoController</c>.
-        /// </summary>
-        public TransacaoController(Contexto db, ITransacaoRepository repository, ILogger<TransacaoController> logger, IMapper mapper, IUnitOfWork transaction, IBaseRepository baseRepository)
+        if (input.Tipo is not { } tipo)
         {
-            _db = db;
-            _repository = repository;
-            _logger = logger;
-            _mapper = mapper;
-            _transaction = transaction;
-            _baseRepository = baseRepository;
+            ModelState.AddModelError(nameof(input.Tipo), TransacaoInput.MensagemTipoObrigatorio);
+            return ValidationProblem(ModelState);
         }
 
-        #region TRANSAÇÕES
+        if (input.Valor <= 0 || input.Valor > 9999999999999999.99m || decimal.Round(input.Valor, 2) != input.Valor)
+            return Problem(statusCode: StatusCodes.Status400BadRequest,
+                detail: "Informe um valor de 0,01 a 9.999.999.999.999.999,99, com até duas casas decimais.");
 
-        /// <summary>
-        /// Adiciona um novo registro.
-        /// </summary>
-        [HttpPost]
-        public async Task<IActionResult> Add([FromQuery] TransacaoDTO transacao_dto)
+        if (Request.Headers.TryGetValue(CabecalhoIdempotencia, out var valores)
+            && (valores.Count != 1 || chave is null || chave.Length is < 1 or > 128
+                || chave.Any(caractere => caractere is < '!' or > '~' or ',')))
         {
-            using (var transaction = _transaction.BeginTransaction())
+            ModelState.AddModelError(CabecalhoIdempotencia, "Informe uma única chave de até 128 caracteres ASCII visíveis, sem vírgulas.");
+            return ValidationProblem(ModelState);
+        }
+
+        return chave is not null && db.Database.IsRelational()
+            ? await ExecutarUmaVezAsync(input, tipo, chave, cancellationToken)
+            : await MovimentarAsync(input, tipo, cancellationToken);
+    }
+
+    private async Task<IActionResult> ExecutarUmaVezAsync(TransacaoInput input, TransacaoTipo tipo, string chave,
+        CancellationToken cancellationToken)
+    {
+        var registro = new IdempotenciaTransacao
+        {
+            TitularId = User.Id(),
+            ChaveHash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(chave))),
+            PedidoHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
-                try
-                {
-                    _logger.LogInformation("Adicionando registro...");
+                input.ContaId,
+                Destino = tipo == TransacaoTipo.Transferencia ? input.ContaId_Destino : null,
+                Tipo = (int)tipo,
+                Centavos = decimal.ToInt64(input.Valor * 100),
+                Descricao = input.Descricao.Trim()
+            })))
+        };
+        var registros = db.Set<IdempotenciaTransacao>();
 
-                    if (transacao_dto == null)
-                        return BadRequest("Dados não podem ser nulos.");
-
-                    if (!Enum.IsDefined(typeof(TransacaoTipo), transacao_dto.Tipo))
-                        return BadRequest("Tipo de transação inválido.");
-
-                    // VERIFICAÇÃO INICIAL - CONTA
-                    var situacao = await Task.Run(() => _baseRepository.GetSituacaoAsync(transacao_dto.ContaId));
-
-                    if (!situacao)
-                        return BadRequest("Conta inativa e/ou excluída!");
-
-                    // PAGAMENTO - SAQUE
-                    if (transacao_dto.Tipo == TransacaoTipo.Pagamento || transacao_dto.Tipo == TransacaoTipo.Saque)
-                    {
-                        if (transacao_dto.Valor <= 0)
-                            return BadRequest("Valor deve ser maior que zero.");
-
-                        transacao_dto.ContaId_Destino = null;
-
-                        var saldo = await Task.Run(() => _baseRepository.GetSaldoAsync(transacao_dto.ContaId)).ConfigureAwait(false);
-                        if (saldo < transacao_dto.Valor)
-                            return BadRequest("Saldo insuficiente para realizar a transação.");
-
-                        var saldo_atualizado = saldo - transacao_dto.Valor;
-
-                        transacao_dto.ContaId_Destino = null;
-
-                        await Task.Run(() => _repository.UpdateSaldoAsync(transacao_dto.ContaId, saldo_atualizado));
-
-                        await _transaction.SaveChangesAsync();
-                    }
-
-                    //TRANSFERÊNCIA
-                    else if (transacao_dto.Tipo == TransacaoTipo.Transferencia)
-                    {
-                        try
-                        {
-                            if (transacao_dto.Valor <= 0)
-                                return BadRequest("Valor deve ser maior que zero.");
-
-                            if (transacao_dto.ContaId_Destino == null)
-                                return BadRequest("Conta de destino inválida.");
-
-                            if (transacao_dto.ContaId == transacao_dto.ContaId_Destino)
-                                return BadRequest("Conta de origem e destino são iguais.");
-
-                            if (string.IsNullOrEmpty(transacao_dto.ContaId_Destino.ToString()))
-                                return BadRequest("Agência e conta de destino devem ser informadas.");
-
-                            var saldo = await Task.Run(() => _baseRepository.GetSaldoAsync(transacao_dto.ContaId)).ConfigureAwait(false);
-                            if (saldo < transacao_dto.Valor)
-                                return BadRequest("Saldo insuficiente para realizar a transação.");
-
-                            var saldo_atualizado = saldo - transacao_dto.Valor;
-
-
-                            var situacao_conta_destino = await Task.Run(() => _baseRepository.GetSituacaoAsync(transacao_dto.ContaId_Destino ?? 0)).ConfigureAwait(false);
-
-                            if (!situacao_conta_destino)
-                                return BadRequest("Conta de destino inativa e/ou excluída!");
-
-
-                            await Task.Run(() => _repository.UpdateContaDestinoAsync(transacao_dto.ContaId_Destino ?? 0, transacao_dto.Valor))
-                                .ConfigureAwait(false);
-                            await _transaction.SaveChangesAsync().ConfigureAwait(false);
-
-                            await Task.Run(() => _repository.UpdateSaldoAsync(transacao_dto.ContaId, saldo_atualizado)).ConfigureAwait(false);
-                            await _transaction.SaveChangesAsync().ConfigureAwait(false);
-
-
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                            return BadRequest(ex.Message);
-                        }
-                    }
-
-                    // DEPÓSITO
-                    else if (transacao_dto.Tipo == TransacaoTipo.Deposito)
-                    {
-                        if (transacao_dto.Valor <= 0)
-                            return BadRequest("Valor deve ser maior que zero.");
-
-                        transacao_dto.ContaId_Destino = null;
-
-                        var saldo = await Task.Run(() => _baseRepository.GetSaldoAsync(transacao_dto.ContaId));
-
-                        var saldo_atualizado = saldo + transacao_dto.Valor;
-
-                        transacao_dto.ContaId_Destino = null;
-
-                        await Task.Run(() => _repository.UpdateSaldoAsync(transacao_dto.ContaId, saldo_atualizado)).ConfigureAwait(false);
-
-                        await _transaction.SaveChangesAsync().ConfigureAwait(false);
-                    }
-
-
-                    var _transacao = _mapper.Map<Transacao>(transacao_dto);
-                    _transacao.DtInclusao = DateTime.Now;
-                    _transacao.Id = null;
-                    _transacao.Descricao.ToUpper();
-
-                    // ADICIONA A TRANSAÇÃO DA CONTA DE ORIGEM
-                    await Task.Run(() => _repository.AddAsync(_transacao)).ConfigureAwait(false);
-                    await _transaction.SaveChangesAsync().ConfigureAwait(false);
-
-                    //throw new Exception("Erro de teste!");
-
-                    transaction.Commit();
-
-                    _logger.LogInformation("Transação id: " + _transacao.Id + " adicionada!");
-
-                    return Ok();
-                }
-                catch (Exception ex)
-                {
-                    _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-
-                    transaction.Rollback();
-
-                    return BadRequest(ex.Message);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Obtém os registros ou o recurso solicitado.
-        /// </summary>
-        [HttpGet]
-        public async Task<IActionResult> Get()
+        await using (var transacao = await db.Database.BeginTransactionAsync(cancellationToken))
         {
+            registros.Add(registro);
+            var reservada = true;
             try
             {
-                _logger.LogInformation("Buscando registros...");
-
-                var _transacoes = await Task.Run(() => _repository.GetAsync()).ConfigureAwait(false);
-
-                if (!_transacoes.Any())
-                    return NotFound("Lista de transacões nula ou vazia.");
-
-                var _transacoesDTO = _mapper.Map<IEnumerable<TransacaoDTO>>(_transacoes);
-
-                _logger.LogInformation("Registros retornados.");
-
-                return Ok(_transacoesDTO); //Retorna solicitação com DTOs
+                // A chave única faz reenvios concorrentes aguardarem a gravação anterior.
+                await db.SaveChangesAsync(cancellationToken);
             }
-            catch (Exception ex)
+            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
             {
-                _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
+                await transacao.RollbackAsync(cancellationToken);
+                db.Entry(registro).State = EntityState.Detached;
+                reservada = false;
+            }
+
+            if (reservada)
+            {
+                var resultado = await MovimentarAsync(input, tipo, cancellationToken);
+                if (resultado is OkResult)
+                    await transacao.CommitAsync(cancellationToken);
+                return resultado;
             }
         }
 
-        /// <summary>
-        /// Obtém os registros ou o recurso solicitado.
-        /// </summary>
-        [HttpGet("{id}")]
-        public async Task<IActionResult> Get(int id)
+        var anterior = await registros.AsNoTracking().SingleAsync(
+            item => item.TitularId == registro.TitularId && item.ChaveHash == registro.ChaveHash, cancellationToken);
+        return anterior.PedidoHash == registro.PedidoHash
+            ? Ok()
+            : Problem(statusCode: StatusCodes.Status409Conflict,
+                detail: "Essa chave de idempotência já foi usada para outra movimentação.");
+    }
+
+    private async Task<IActionResult> MovimentarAsync(TransacaoInput input, TransacaoTipo tipo, CancellationToken cancellationToken)
+    {
+        var origem = await db.Conta.Visiveis(User.Id())
+            .SingleOrDefaultAsync(conta => conta.Id == input.ContaId, cancellationToken);
+        if (origem is null)
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Conta inexistente.");
+        if (!origem.Ativa())
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Conta inativa.");
+        if (!db.Database.IsRelational())
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Movimentações requerem o SQL Server.");
+
+        var deposito = tipo == TransacaoTipo.Deposito;
+        if (deposito && !(ambiente.IsDevelopment() && configuracao.GetValue<bool>("Transacoes:DepositosSimulados")))
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Os depósitos simulados estão desabilitados.");
+        if (!deposito && origem.Saldo < input.Valor)
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Saldo insuficiente.");
+
+        Conta? destino = null;
+        if (tipo == TransacaoTipo.Transferencia)
         {
-            try
-            {
-                _logger.LogInformation("Buscando registro...");
+            if (input.ContaId_Destino is null || input.ContaId_Destino == origem.Id)
+                return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Conta de destino inválida.");
 
-                var situacao = await Task.Run(() => _baseRepository.GetSituacaoAsync(id)).ConfigureAwait(false);
-                if (!situacao)
-                    return BadRequest("Conta inativa e/ou excluída!");
-
-                var _transacao = await _repository.GetTransacaoAsync(id).ConfigureAwait(false);
-
-                if (!_transacao.Any())
-                    return NotFound("Lista de transacões nula ou vazia.");
-
-                var _transacoesDTO = _mapper.Map<IEnumerable<TransacaoDTO>>(_transacao);
-
-                _logger.LogInformation("Registro retornado.");
-
-                return Ok(_transacoesDTO); //Retorna solicitação com DTOs
-            }
-            catch (Exception ex)
-            {
-                _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
+            destino = await db.Conta.SingleOrDefaultAsync(conta => conta.Id == input.ContaId_Destino
+                && conta.TitularId != null && conta.DtExclusao == null && conta.Situacao == nameof(Situacao.Ativa),
+                cancellationToken);
+            if (destino is null)
+                return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Conta de destino inválida.");
         }
 
-        #endregion TRANSAÇÕEES
+        origem.Saldo += deposito ? input.Valor : -input.Valor;
+        if (destino is not null)
+            destino.Saldo += input.Valor;
+
+        if (origem.Saldo > 9999999999999999.99m || destino?.Saldo > 9999999999999999.99m)
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "A movimentação ultrapassa o limite de saldo.");
+
+        db.Transacao.Add(new Transacao
+        {
+            ContaId = input.ContaId,
+            ContaId_Destino = destino?.Id,
+            DtInclusao = DateTime.Now,
+            Tipo = tipo.ToString(),
+            Valor = input.Valor,
+            Descricao = input.Descricao.Trim()
+        });
+
+        // O EF usa uma transação para as alterações desta gravação no provedor relacional.
+        await db.SaveChangesAsync(cancellationToken);
+        return Ok();
+    }
+
+    [HttpGet]
+    public Task<IActionResult> Get([FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 100)] int limite = 50, CancellationToken cancellationToken = default) =>
+        ListarAsync(db.Conta.Visiveis(User.Id()), offset, limite, cancellationToken);
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> Get(
+        [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 100)] int limite = 50, CancellationToken cancellationToken = default)
+    {
+        var contas = db.Conta.Visiveis(User.Id()).Where(conta => conta.Id == id);
+        if (!await contas.AnyAsync(cancellationToken))
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Conta inexistente.");
+
+        return await ListarAsync(contas, offset, limite, cancellationToken);
+    }
+
+    private async Task<IActionResult> ListarAsync(IQueryable<Conta> contas, int offset, int limite, CancellationToken cancellationToken)
+    {
+        var ids = contas.Select(conta => conta.Id);
+        var itens = await db.Transacao
+            .Where(item => item.DtExclusao == null && (ids.Contains(item.ContaId) || ids.Contains(item.ContaId_Destino)))
+            .OrderByDescending(item => item.DtInclusao).ThenByDescending(item => item.Id)
+            .Skip(offset).Take(limite)
+            .Select(item => new TransacaoDTO
+            {
+                Id = item.Id,
+                ContaId = item.ContaId,
+                ContaId_Destino = item.ContaId_Destino,
+                Descricao = item.Descricao,
+                Tipo = Enum.Parse<TransacaoTipo>(item.Tipo),
+                Valor = item.Valor,
+                DtInclusao = item.DtInclusao
+            })
+            .ToListAsync(cancellationToken);
+        return Ok(itens);
     }
 }

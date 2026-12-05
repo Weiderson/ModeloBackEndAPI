@@ -1,4 +1,5 @@
 using ModeloBackEndAPI.Application.Enums;
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace ModeloBackEndAPI.Application.DTOs
@@ -11,6 +12,7 @@ namespace ModeloBackEndAPI.Application.DTOs
         /// <summary>
         /// Identificador da conta de origem.
         /// </summary>
+        [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")]
         public int ContaId { get; set; }
 
         /// <summary>

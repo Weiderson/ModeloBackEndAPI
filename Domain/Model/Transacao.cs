@@ -1,5 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
-using Swashbuckle.AspNetCore.Annotations;
+using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
@@ -41,7 +40,6 @@ namespace ModeloBackEndAPI.Domain.Model
         /// <summary>
         /// Data e hora de exclusão lógica do registro, se houver.
         /// </summary>
-        [SwaggerIgnore]
         public DateTime? DtExclusao { get; set; }
 
         /// <summary>

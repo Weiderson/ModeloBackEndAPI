@@ -1,39 +1,76 @@
-﻿using ModeloBackEndAPI.Application.DTOs;
+namespace ModeloBackEndAPI.Application.Services;
 
-namespace ModeloBackEndAPI.Application.Services
+public sealed class RetornaArquivo(IWebHostEnvironment environment, ILogger<RetornaArquivo> logger)
 {
-    /// <summary>
-    /// Classe responsável por operações relacionadas a arquivos.
-    /// </summary>
-    public class RetornaArquivo
-    {
-        /// <summary>
-        /// Salva um arquivo no disco, associando-o a uma conta específica.
-        /// </summary>
-        /// <param name="conta_agencia_numero">Identificador usado para nomear os arquivos da conta.</param>
-        /// <param name="local_arquivo">Caminho onde o arquivo será salvo.</param>
-        /// <param name="contaDto">Objeto DTO contendo informações da conta e o arquivo.</param>
-        public static async Task SalvarArquivoDisco(string conta_agencia_numero, string local_arquivo, ContaDTO contaDto)
-        {
-            var apagar_arquivos = Directory.GetFiles("Armazenamento", "conta_agencia_numero*");
-            foreach (var file in apagar_arquivos)
-            {
-                System.IO.File.Delete(file);
-            }
-            using (Stream fileStream = new FileStream(local_arquivo, FileMode.Create))
-            {
-                await contaDto.Arquivo.CopyToAsync(fileStream);
-            }
-        }
+    public const long TamanhoMaximo = 5 * 1024 * 1024;
+    public const long TamanhoRequisicao = TamanhoMaximo + 64 * 1024;
 
-        /// <summary>
-        /// Lê o conteúdo de um arquivo.
-        /// </summary>
-        /// <param name="local_arquivo_completo">Caminho completo do arquivo.</param>
-        /// <returns>Conteúdo do arquivo em bytes.</returns>
-        public static async Task<Byte[]> RecuperarArquivoDisco(string local_arquivo_completo)
+    private readonly string raiz = Path.Combine(environment.ContentRootPath, "Armazenamento");
+
+    public static async Task<string?> IdentificarAsync(IFormFile arquivo, CancellationToken cancellationToken)
+    {
+        if (arquivo.Length is < 8 or > TamanhoMaximo)
+            return null;
+        var assinatura = new byte[8];
+        await using var stream = arquivo.OpenReadStream();
+        await stream.ReadExactlyAsync(assinatura, cancellationToken);
+        ReadOnlySpan<byte> assinaturaPng = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (assinatura.SequenceEqual(assinaturaPng))
+            return ".png";
+        if (assinatura[0] == 255 && assinatura[1] == 216 && assinatura[2] == 255)
+            return ".jpg";
+        return null;
+    }
+
+    public async Task<string> SalvarAsync(IFormFile arquivo, string extensao, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(raiz);
+        var nome = $"{Guid.NewGuid():N}{extensao}";
+        try
         {
-            return await System.IO.File.ReadAllBytesAsync(local_arquivo_completo);
+            await using var stream = new FileStream(Path.Combine(raiz, nome), FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous);
+            await arquivo.CopyToAsync(stream, cancellationToken);
+            return nome;
+        }
+        catch
+        {
+            Remover(nome);
+            throw;
         }
     }
+
+    public FileStream? Abrir(string nome)
+    {
+        if (!NomeValido(nome))
+            return null;
+        try
+        {
+            return new FileStream(Path.Combine(raiz, nome), FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous);
+        }
+        catch (IOException ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    public void Remover(string nome)
+    {
+        if (!NomeValido(nome))
+            return;
+        try
+        {
+            File.Delete(Path.Combine(raiz, nome));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Não foi possível remover um anexo do armazenamento. Tipo de erro {TipoErro}.", ex.GetType().Name);
+        }
+    }
+
+    public static string Nome(string caminho) => Path.GetFileName(caminho.Replace('\\', '/'));
+
+    private static bool NomeValido(string nome) => !string.IsNullOrWhiteSpace(nome) && nome is not ("." or "..") && nome == Nome(nome)
+        && nome.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && nome is not "." and not "..";
 }

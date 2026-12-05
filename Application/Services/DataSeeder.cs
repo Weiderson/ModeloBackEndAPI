@@ -1,4 +1,4 @@
-﻿using ModeloBackEndAPI.Domain.Model;
+using ModeloBackEndAPI.Domain.Model;
 using ModeloBackEndAPI.Infrastructure;
 
 namespace ModeloBackEndAPI.Application.Services
@@ -130,7 +130,7 @@ namespace ModeloBackEndAPI.Application.Services
                 {
                     Id = 1,
                     Nome = "Usuario1",
-                    Email = "usuario1@mail.com",
+                    Email = "usuario1@mail.com",                    EmailNormalizado = UsuarioService.NormalizarEmail("usuario1@mail.com"),
                     SenhaHash = null,
                     SenhaSalt = null,
                     DtInclusao = DateTime.Now,
