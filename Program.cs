@@ -56,14 +56,14 @@ if (origins.Length > 0)
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
-    throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection para o SQL Server.");
+    throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection para o PostgreSQL.");
 
 builder.Services.AddDbContext<Contexto>(options =>
 {
     if (string.IsNullOrWhiteSpace(connectionString))
         options.UseInMemoryDatabase("desafiobackend");
     else
-        options.UseSqlServer(connectionString);
+        options.UseNpgsql(connectionString);
 });
 builder.Services.AddScoped<IExtratroRepository, ExtratoRepository>();
 builder.Services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();

@@ -21,6 +21,7 @@ using Xunit;
 
 namespace ModeloBackEndAPI.Tests;
 
+[Collection("Banco PostgreSQL")]
 public sealed class SegurancaHttpTests
 {
     private const string Senha = "senha de teste longa";
@@ -64,10 +65,10 @@ public sealed class SegurancaHttpTests
         }
     }
 
-    [SqlServerFact]
+    [PostgreSqlFact]
     public async Task ReenviosConcorrentesNaoDuplicamTransferenciaEChaveReutilizadaComOutroValorGeraConflito()
     {
-        var conexao = Environment.GetEnvironmentVariable(SqlServerFactAttribute.ConnectionVariable);
+        var conexao = Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable);
         using var api = new ApiDeTeste(conexao);
         await using var escopo = api.Services.CreateAsyncScope();
         var db = escopo.ServiceProvider.GetRequiredService<Contexto>();
@@ -110,6 +111,10 @@ public sealed class SegurancaHttpTests
         Assert.Equal(82.50m, await db.Conta.Where(x => x.Id == origem.Conta.Id).Select(x => x.Saldo).SingleAsync());
         Assert.Equal(27.50m, await db.Conta.Where(x => x.Id == destino.Conta.Id).Select(x => x.Saldo).SingleAsync());
         Assert.Equal(2, await db.Transacao.CountAsync(x => x.ContaId == origem.Conta.Id));
+
+        var extrato = await cliente.GetFromJsonAsync<string[]>(
+            $"/api/v1/Extrato/Extrato?ContaId={origem.Conta.Id}&ExtratoPeriodo=Dia");
+        Assert.Equal(2, extrato!.Count(linha => linha.Contains("Transferencia", StringComparison.Ordinal)));
     }
 
     private static HttpRequestMessage CriarMovimentacao(string rota, string valor, string chave)

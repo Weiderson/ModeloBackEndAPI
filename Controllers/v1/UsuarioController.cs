@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.DTOs;
 using ModeloBackEndAPI.Application.Services;
@@ -49,7 +49,7 @@ public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITok
             Nome = input.Nome.Trim(),
             Email = input.Email.Trim(),
             EmailNormalizado = email,
-            DtInclusao = DateTime.Now
+            DtInclusao = DateTime.UtcNow
         };
         usuarios.DefinirSenha(usuario, input.Senha);
         db.Usuario.Add(usuario);
@@ -57,7 +57,7 @@ public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITok
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             return Problem(statusCode: StatusCodes.Status409Conflict, detail: "Usuário já existe.");
         }
@@ -77,7 +77,7 @@ public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITok
             return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "A senha atual está incorreta.");
 
         usuario.Nome = input.Nome.Trim();
-        usuario.DtAlteracao = DateTime.Now;
+        usuario.DtAlteracao = DateTime.UtcNow;
         usuario.SessionId = Guid.NewGuid();
         usuarios.DefinirSenha(usuario, input.Senha);
         await db.SaveChangesAsync(cancellationToken);

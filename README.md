@@ -1,12 +1,12 @@
 # Modelo API Backend com .NET 10
 
-API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e SQL Server. As rotas são versionadas em `/api/v1` e `/api/v2`.
+API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e PostgreSQL 18 com Npgsql. As rotas são versionadas em `/api/v1` e `/api/v2`.
 
-Esta é a versão de referência com SQL Server, preservada na branch `baseline/sql-server-docker`. A versão com PostgreSQL está na branch `feature/postgresql-docker`.
+A versão de referência com SQL Server está disponível na branch `baseline/sql-server-docker`.
 
 ## Executar localmente
 
-Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, [inicie o SQL Server e aplique as migrações](#sql-server-no-docker-e-migrações) na mesma janela antes de executar `dotnet run`.
+Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, [inicie o PostgreSQL e aplique as migrações](#postgresql-no-docker-e-migrações) na mesma janela antes de executar `dotnet run`.
 
 ```powershell
 $bytes = New-Object byte[] 32
@@ -25,7 +25,7 @@ dotnet run --launch-profile https
 
 O perfil `https` disponibiliza a API em [https://localhost:7141](https://localhost:7141) e a documentação em [Swagger](https://localhost:7141/swagger). Se o certificado local ainda não for confiável, execute `dotnet dev-certs https --trust` e tente novamente.
 
-Em desenvolvimento, a API usa InMemory quando `ConnectionStrings__DefaultConnection` está ausente. Os dados desse perfil somem ao reiniciar a aplicação e o endpoint de movimentações retorna `503`. Fora de desenvolvimento, configure a conexão com o SQL Server.
+Em desenvolvimento, a API usa InMemory quando `ConnectionStrings__DefaultConnection` está ausente. Os dados desse perfil somem ao reiniciar a aplicação e o endpoint de movimentações retorna `503`. Fora de desenvolvimento, configure a conexão com o PostgreSQL.
 
 ## Autenticação com JWT
 
@@ -70,20 +70,20 @@ O token vale por **1 hora**. A API confere a assinatura, o prazo de validade e s
 - `Jwt__Issuer` identifica quem emite o token e assume `ModeloBackEndAPI` por padrão. `Jwt__Audience` identifica para quem ele se destina e assume `ModeloBackEndAPI.Clients`.
 - Se uma implantação usou a chave versionada anteriormente, gere uma chave nova. A rotação invalida os tokens assinados com a chave anterior.
 
-## SQL Server no Docker e migrações
+## PostgreSQL no Docker e migrações
 
-Inicie o Docker Desktop com contêineres Linux e gere a chave JWT da seção de execução local. O Compose inicia o SQL Server 2022 Developer em `127.0.0.1:14333` e guarda os dados em um volume. Na primeira execução, o script gera a senha do `sa` em `.env.sqlserver`, um arquivo local ignorado pelo Git. Preserve esse arquivo junto com o volume para reutilizar o banco.
+Inicie o Docker Desktop com contêineres Linux e gere a chave JWT da seção de execução local. O Compose inicia o PostgreSQL 18 em `127.0.0.1:15432` e guarda os dados em um volume. Na primeira execução, o script gera a senha do usuário `modelobackendapi` em `.env.postgresql`, um arquivo local ignorado pelo Git. Preserve esse arquivo junto com o volume para reutilizar o banco.
 
 ```powershell
-.\Iniciar-SqlServer.ps1
+.\Iniciar-PostgreSql.ps1
 $env:ASPNETCORE_ENVIRONMENT = 'Development'
 dotnet tool restore
 dotnet ef database update --project ModeloBackEndAPI.csproj
 ```
 
-Com as migrações aplicadas, execute `dotnet run --launch-profile https` na mesma janela. `docker compose --env-file .env.sqlserver stop` para o contêiner e preserva o volume. A conexão com `sa` e `TrustServerCertificate=True` é para o contêiner local. Para outras instâncias, configure a conexão apropriada via `ConnectionStrings__DefaultConnection`.
+Com as migrações aplicadas, execute `dotnet run --launch-profile https` na mesma janela. `docker compose --env-file .env.postgresql stop` para o contêiner e preserva o volume. Para outras instâncias, configure a conexão via `ConnectionStrings__DefaultConnection`. Instantes de inclusão, alteração e exclusão são armazenados em UTC.
 
-A migração `IdempotenciaMovimentacoes` cria a tabela usada pelo cabeçalho `Idempotency-Key`. O contêiner inicia com um banco novo. Para usar dados de uma instância anterior, valide o esquema e o histórico de migrações em uma cópia antes de aplicar alterações. Confira duplicidades de e-mail após a normalização, duplicidades de agência e número e os limites de 254 caracteres para e-mail e 20 para agência e número. A migração de acesso gera o `PublicId` dos usuários existentes. Contas legadas precisam do vínculo com o titular verificado em `TitularId` para aparecer na API.
+A migração `IdempotenciaMovimentacoes` cria a tabela usada pelo cabeçalho `Idempotency-Key`. O contêiner inicia com um banco PostgreSQL novo. A migração de acesso gera o `PublicId` dos usuários existentes ao atualizar um banco PostgreSQL com o esquema inicial. Contas legadas precisam do vínculo com o titular verificado em `TitularId` para aparecer na API.
 
 Para permitir chamadas de clientes web em outras origens, configure a lista `Cors:Origins`. A variável `Cors__Origins__0` define a primeira origem permitida.
 
@@ -99,7 +99,7 @@ Para permitir chamadas de clientes web em outras origens, configure a lista `Cor
 - As listagens de contas, transações e extratos aceitam `offset` e `limite`. O padrão é 50 itens e o máximo é 100.
 - Listas vazias de contas e transações retornam `200` com `[]`. Se a conta existe e o período está vazio, o extrato retorna `200` com o saldo e sem lançamentos.
 - IDs de conta menores que 1 retornam `400`. Um ID válido sem recurso acessível ao titular retorna `404`. Erros `400`, `404` e `409` das ações são retornados como `application/problem+json`.
-- Depósitos simulados exigem SQL Server em desenvolvimento e `Transacoes__DepositosSimulados=true`. Depósitos em produção dependem de integração com a origem do crédito.
+- Depósitos simulados exigem PostgreSQL em desenvolvimento e `Transacoes__DepositosSimulados=true`. Depósitos em produção dependem de integração com a origem do crédito.
 - A exclusão do usuário é lógica nas duas versões. Qualquer conta com saldo positivo ou negativo bloqueia a operação com `409`. Com todos os saldos zerados, o usuário e suas contas são arquivados, os anexos deixam de estar acessíveis e as transferências compartilhadas seguem no extrato da outra parte enquanto a conta dela estiver ativa.
 - Na exclusão avulsa de conta, saldo diferente de zero retorna `409`. Com saldo zerado, a v1 marca a conta como excluída e a v2 faz a remoção física.
 
@@ -109,17 +109,18 @@ Para permitir chamadas de clientes web em outras origens, configure a lista `Cor
 dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj
 ```
 
-Para incluir os testes relacionais no contêiner, execute o script com `-BancosDeTeste`. Ele cria dois bancos descartáveis e configura `MODELOBACKENDAPI_TEST_SQLSERVER` e `MODELOBACKENDAPI_TEST_LEGACY_SQLSERVER` na sessão. O segundo começa vazio para testar a atualização do esquema anterior.
+Para incluir os testes relacionais no contêiner, execute o script com `-BancosDeTeste`. Ele cria dois bancos descartáveis e configura `MODELOBACKENDAPI_TEST_POSTGRESQL` e `MODELOBACKENDAPI_TEST_LEGACY_POSTGRESQL` na sessão. A suíte verifica a migração de dados legados, o rollback de movimentações concorrentes e o reenvio de uma transferência sem duplicar o lançamento no extrato.
 
 ```powershell
-.\Iniciar-SqlServer.ps1 -BancosDeTeste
+.\Iniciar-PostgreSql.ps1 -BancosDeTeste
 dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj -c Release
 ```
 
 ## Referências
 
 - [Relatório de auditoria anterior às correções](Docs/auditoria-api.html)
-- [SQL Server no Docker](https://learn.microsoft.com/sql/linux/quickstart-install-connect-docker)
+- [Imagem oficial do PostgreSQL](https://hub.docker.com/_/postgres)
+- [Provedor Npgsql para EF Core](https://www.npgsql.org/efcore/)
 - [ReceitaWS](https://receitaws.com.br/), consultada pela API para obter o nome associado ao CNPJ.
 - [Visual Studio](https://visualstudio.microsoft.com/pt-br/downloads/)
 

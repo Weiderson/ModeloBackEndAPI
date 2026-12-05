@@ -1,6 +1,6 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.DTOs;
 using ModeloBackEndAPI.Application.Enums;
@@ -80,7 +80,7 @@ public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambient
                 // A chave única faz reenvios concorrentes aguardarem a gravação anterior.
                 await db.SaveChangesAsync(cancellationToken);
             }
-            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 await transacao.RollbackAsync(cancellationToken);
                 db.Entry(registro).State = EntityState.Detached;
@@ -113,7 +113,7 @@ public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambient
         if (!origem.Ativa())
             return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Conta inativa.");
         if (!db.Database.IsRelational())
-            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Movimentações requerem o SQL Server.");
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Movimentações requerem o PostgreSQL.");
 
         var deposito = tipo == TransacaoTipo.Deposito;
         if (deposito && !(ambiente.IsDevelopment() && configuracao.GetValue<bool>("Transacoes:DepositosSimulados")))
@@ -145,7 +145,7 @@ public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambient
         {
             ContaId = input.ContaId,
             ContaId_Destino = destino?.Id,
-            DtInclusao = DateTime.Now,
+            DtInclusao = DateTime.UtcNow,
             Tipo = tipo.ToString(),
             Valor = input.Valor,
             Descricao = input.Descricao.Trim()

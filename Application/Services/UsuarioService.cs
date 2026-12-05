@@ -27,7 +27,7 @@ public sealed class UsuarioService(Contexto db, IPasswordHasher<Usuario> hasher)
             if (contas.Any(conta => conta.Saldo != 0))
                 return ResultadoExclusao.SaldoNaoZerado;
 
-            var agora = DateTime.Now;
+            var agora = DateTime.UtcNow;
             usuario.DtExclusao = agora;
             usuario.SessionId = Guid.NewGuid();
             foreach (var conta in contas)

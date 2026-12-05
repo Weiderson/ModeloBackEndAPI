@@ -13,15 +13,15 @@ using Xunit;
 
 namespace ModeloBackEndAPI.Tests;
 
-public sealed class MigracaoLegadoSqlServerTests
+public sealed class MigracaoLegadoPostgreSqlTests
 {
-    public const string ConnectionVariable = "MODELOBACKENDAPI_TEST_LEGACY_SQLSERVER";
+    public const string ConnectionVariable = "MODELOBACKENDAPI_TEST_LEGACY_POSTGRESQL";
 
-    [SqlServerFact(ConnectionVariable)]
+    [PostgreSqlFact(ConnectionVariable)]
     public async Task MigraUsuariosSaldosEHistoricoJaPersistidos()
     {
         var connectionString = Environment.GetEnvironmentVariable(ConnectionVariable)!;
-        var options = new DbContextOptionsBuilder<Contexto>().UseSqlServer(connectionString).Options;
+        var options = new DbContextOptionsBuilder<Contexto>().UseNpgsql(connectionString).Options;
         await using var db = new Contexto(options, new ConfigurationBuilder().Build());
 
         Assert.Empty(await db.Database.GetAppliedMigrationsAsync());
@@ -30,23 +30,23 @@ public sealed class MigracaoLegadoSqlServerTests
         const string email = "Titular.Legado@example.invalid";
         const string senha = "senha antiga de teste";
         const string arquivo = "Armazenamento/conta-legada.jpg";
-        var data = new DateTime(2025, 5, 12, 15, 0, 0);
+        var data = new DateTime(2025, 5, 12, 15, 0, 0, DateTimeKind.Utc);
         var salt = RandomNumberGenerator.GetBytes(32);
         var hash = HMACSHA256.HashData(salt, Encoding.UTF8.GetBytes(senha));
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO Usuarios (Nome, Email, SenhaHash, SenhaSalt, DtInclusao)
-            VALUES (N'Titular legado', {email}, {hash}, {salt}, {data})
+            INSERT INTO "Usuarios" ("Nome", "Email", "SenhaHash", "SenhaSalt", "DtInclusao")
+            VALUES ('Titular legado', {email}, {hash}, {salt}, {data})
             """);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO Contas (Cnpj, Numero, Agencia, Relacionamento, Situacao, DtInclusao, LocalArquivo, Saldo)
+            INSERT INTO "Contas" ("Cnpj", "Numero", "Agencia", "Relacionamento", "Situacao", "DtInclusao", "LocalArquivo", "Saldo")
             VALUES ('12345678901234', '0001', '1234', 'Comum', 'Ativa', {data}, {arquivo}, 100.50),
                    ('12345678901234', '0002', '1234', 'Comum', 'Ativa', {data}, '', 50.25)
             """);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO Transacoes (ContaId, ContaId_Destino, Descricao, Tipo, DtInclusao, Valor)
-            SELECT origem.Id, destino.Id, N'Transferência anterior à migração', 'Transferencia', {data}, 50.25
-            FROM Contas AS origem CROSS JOIN Contas AS destino
-            WHERE origem.Numero = '0001' AND destino.Numero = '0002'
+            INSERT INTO "Transacoes" ("ContaId", "ContaId_Destino", "Descricao", "Tipo", "DtInclusao", "Valor")
+            SELECT origem."Id", destino."Id", 'Transferência anterior à migração', 'Transferencia', {data}, 50.25
+            FROM "Contas" AS origem CROSS JOIN "Contas" AS destino
+            WHERE origem."Numero" = '0001' AND destino."Numero" = '0002'
             """);
 
         await db.Database.MigrateAsync();

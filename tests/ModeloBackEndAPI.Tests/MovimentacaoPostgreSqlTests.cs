@@ -13,22 +13,23 @@ using Xunit;
 
 namespace ModeloBackEndAPI.Tests;
 
-public sealed class MovimentacaoSqlServerTests
+[Collection("Banco PostgreSQL")]
+public sealed class MovimentacaoPostgreSqlTests
 {
     [Fact]
     public void ModeloDeSaldoUsaConcorrenciaOtimista()
     {
         var options = new DbContextOptionsBuilder<Contexto>()
-            .UseSqlServer("server=localhost;database=teste;user id=teste").Options;
+            .UseNpgsql("Host=localhost;Database=teste;Username=teste").Options;
         using var db = new Contexto(options, new ConfigurationBuilder().Build());
         Assert.True(db.Model.FindEntityType(typeof(Conta))!.FindProperty(nameof(Conta.Saldo))!.IsConcurrencyToken);
     }
 
-    [SqlServerFact]
+    [PostgreSqlFact]
     public async Task ConflitoReverteSaldoDoDestinoELancamento()
     {
-        var connectionString = Environment.GetEnvironmentVariable(SqlServerFactAttribute.ConnectionVariable)!;
-        var options = new DbContextOptionsBuilder<Contexto>().UseSqlServer(connectionString).Options;
+        var connectionString = Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)!;
+        var options = new DbContextOptionsBuilder<Contexto>().UseNpgsql(connectionString).Options;
         var configuration = new ConfigurationBuilder().Build();
         await using var db = new Contexto(options, configuration);
         await db.Database.MigrateAsync();
@@ -75,11 +76,11 @@ public sealed class MovimentacaoSqlServerTests
         Assert.Equal(40m, conta.Saldo);
     }
 
-    [SqlServerFact]
-    public async Task ExclusaoLogicaPreservaContasELancamentosNoSqlServer()
+    [PostgreSqlFact]
+    public async Task ExclusaoLogicaPreservaContasELancamentosNoPostgreSql()
     {
-        var connectionString = Environment.GetEnvironmentVariable(SqlServerFactAttribute.ConnectionVariable)!;
-        var options = new DbContextOptionsBuilder<Contexto>().UseSqlServer(connectionString).Options;
+        var connectionString = Environment.GetEnvironmentVariable(PostgreSqlFactAttribute.ConnectionVariable)!;
+        var options = new DbContextOptionsBuilder<Contexto>().UseNpgsql(connectionString).Options;
         await using var db = new Contexto(options, new ConfigurationBuilder().Build());
         await db.Database.MigrateAsync();
 
@@ -129,13 +130,13 @@ public sealed class MovimentacaoSqlServerTests
     };
 }
 
-public sealed class SqlServerFactAttribute : FactAttribute
+public sealed class PostgreSqlFactAttribute : FactAttribute
 {
-    public const string ConnectionVariable = "MODELOBACKENDAPI_TEST_SQLSERVER";
+    public const string ConnectionVariable = "MODELOBACKENDAPI_TEST_POSTGRESQL";
 
-    public SqlServerFactAttribute(string variavelConexao = ConnectionVariable)
+    public PostgreSqlFactAttribute(string variavelConexao = ConnectionVariable)
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variavelConexao)))
-            Skip = $"Configure {variavelConexao} com um banco SQL Server descartável.";
+            Skip = $"Configure {variavelConexao} com um banco PostgreSQL descartável.";
     }
 }

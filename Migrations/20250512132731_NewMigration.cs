@@ -1,5 +1,6 @@
 using System;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
@@ -15,18 +16,18 @@ namespace ModeloBackEndAPI.Migrations
                 name: "Contas",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    Cnpj = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Numero = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Agencia = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Relacionamento = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Situacao = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    DtInclusao = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    DtExclusao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    DtAlteracao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    LocalArquivo = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Saldo = table.Column<decimal>(type: "decimal(18,2)", nullable: false)
+                    Id = table.Column<int>(type: "integer", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Cnpj = table.Column<string>(type: "text", nullable: false),
+                    Numero = table.Column<string>(type: "text", nullable: false),
+                    Agencia = table.Column<string>(type: "text", nullable: false),
+                    Relacionamento = table.Column<string>(type: "text", nullable: false),
+                    Situacao = table.Column<string>(type: "text", nullable: false),
+                    DtInclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    DtExclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    DtAlteracao = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    LocalArquivo = table.Column<string>(type: "text", nullable: false),
+                    Saldo = table.Column<decimal>(type: "numeric(18,2)", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -37,15 +38,15 @@ namespace ModeloBackEndAPI.Migrations
                 name: "Usuarios",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    Nome = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Email = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    SenhaHash = table.Column<byte[]>(type: "varbinary(max)", nullable: true),
-                    SenhaSalt = table.Column<byte[]>(type: "varbinary(max)", nullable: true),
-                    DtInclusao = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    DtExclusao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    DtAlteracao = table.Column<DateTime>(type: "datetime2", nullable: true)
+                    Id = table.Column<int>(type: "integer", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Nome = table.Column<string>(type: "text", nullable: false),
+                    Email = table.Column<string>(type: "text", nullable: false),
+                    SenhaHash = table.Column<byte[]>(type: "bytea", nullable: true),
+                    SenhaSalt = table.Column<byte[]>(type: "bytea", nullable: true),
+                    DtInclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    DtExclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    DtAlteracao = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
                 },
                 constraints: table =>
                 {
@@ -56,15 +57,15 @@ namespace ModeloBackEndAPI.Migrations
                 name: "Transacoes",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "int", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
-                    Descricao = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Tipo = table.Column<string>(type: "nvarchar(max)", nullable: false),
-                    Valor = table.Column<decimal>(type: "decimal(18,2)", precision: 18, scale: 2, nullable: false),
-                    DtInclusao = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    DtExclusao = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    ContaId = table.Column<int>(type: "int", nullable: false),
-                    ContaId_Destino = table.Column<int>(type: "int", nullable: true)
+                    Id = table.Column<int>(type: "integer", nullable: false)
+                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                    Descricao = table.Column<string>(type: "text", nullable: false),
+                    Tipo = table.Column<string>(type: "text", nullable: false),
+                    Valor = table.Column<decimal>(type: "numeric(18,2)", precision: 18, scale: 2, nullable: false),
+                    DtInclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    DtExclusao = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    ContaId = table.Column<int>(type: "integer", nullable: false),
+                    ContaId_Destino = table.Column<int>(type: "integer", nullable: true)
                 },
                 constraints: table =>
                 {

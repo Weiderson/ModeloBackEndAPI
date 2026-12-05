@@ -8,7 +8,7 @@ public sealed class ExtratoRepository(Contexto db) : IExtratroRepository
     public async Task<IEnumerable<Transacao>> GetExtratoAsync(int id, int periodo,
         CancellationToken cancellationToken = default, int offset = 0, int limite = 50)
     {
-        var dataLimite = DateTime.Now.AddDays(-periodo);
+        var dataLimite = DateTime.UtcNow.AddDays(-periodo);
         return await db.Transacao.AsNoTracking()
             .Where(item => (item.ContaId == id || item.ContaId_Destino == id)
                 && item.DtInclusao >= dataLimite && item.DtExclusao == null)

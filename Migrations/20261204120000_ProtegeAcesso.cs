@@ -12,30 +12,31 @@ public sealed class ProtegeAcesso : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<Guid>("TitularId", "Contas", type: "uniqueidentifier", nullable: true);
-        migrationBuilder.AddColumn<string>("NomeCompleto", "Contas", type: "nvarchar(max)", nullable: true);
+        migrationBuilder.AddColumn<Guid>("TitularId", "Contas", type: "uuid", nullable: true);
+        migrationBuilder.AddColumn<string>("NomeCompleto", "Contas", type: "text", nullable: true);
 
-        migrationBuilder.AddColumn<Guid>("PublicId", "Usuarios", type: "uniqueidentifier", nullable: true);
-        migrationBuilder.AddColumn<Guid>("SessionId", "Usuarios", type: "uniqueidentifier", nullable: true);
-        migrationBuilder.AddColumn<string>("EmailNormalizado", "Usuarios", type: "nvarchar(254)", maxLength: 254, nullable: true);
+        migrationBuilder.AddColumn<Guid>("PublicId", "Usuarios", type: "uuid", nullable: true);
+        migrationBuilder.AddColumn<Guid>("SessionId", "Usuarios", type: "uuid", nullable: true);
+        migrationBuilder.AddColumn<string>("EmailNormalizado", "Usuarios", type: "character varying(254)", maxLength: 254, nullable: true);
 
-        // Adia a compilação do UPDATE até as colunas existirem também no script idempotente.
         migrationBuilder.Sql("""
-            EXEC(N'UPDATE [Usuarios]
-                SET [PublicId] = NEWID(), [SessionId] = NEWID(), [EmailNormalizado] = UPPER(TRIM([Email]))');
+            UPDATE "Usuarios"
+            SET "PublicId" = gen_random_uuid(),
+                "SessionId" = gen_random_uuid(),
+                "EmailNormalizado" = upper(trim("Email"));
             """);
 
-        migrationBuilder.AlterColumn<Guid>("PublicId", "Usuarios", type: "uniqueidentifier", nullable: false,
-            oldClrType: typeof(Guid), oldType: "uniqueidentifier", oldNullable: true);
-        migrationBuilder.AlterColumn<Guid>("SessionId", "Usuarios", type: "uniqueidentifier", nullable: false,
-            oldClrType: typeof(Guid), oldType: "uniqueidentifier", oldNullable: true);
-        migrationBuilder.AlterColumn<string>("EmailNormalizado", "Usuarios", type: "nvarchar(254)", maxLength: 254, nullable: false,
-            oldClrType: typeof(string), oldType: "nvarchar(254)", oldMaxLength: 254, oldNullable: true);
+        migrationBuilder.AlterColumn<Guid>("PublicId", "Usuarios", type: "uuid", nullable: false,
+            oldClrType: typeof(Guid), oldType: "uuid", oldNullable: true);
+        migrationBuilder.AlterColumn<Guid>("SessionId", "Usuarios", type: "uuid", nullable: false,
+            oldClrType: typeof(Guid), oldType: "uuid", oldNullable: true);
+        migrationBuilder.AlterColumn<string>("EmailNormalizado", "Usuarios", type: "character varying(254)", maxLength: 254, nullable: false,
+            oldClrType: typeof(string), oldType: "character varying(254)", oldMaxLength: 254, oldNullable: true);
 
         foreach (var coluna in new[] { "Agencia", "Numero" })
         {
-            migrationBuilder.AlterColumn<string>(coluna, "Contas", type: "nvarchar(20)", maxLength: 20, nullable: false,
-                oldClrType: typeof(string), oldType: "nvarchar(max)");
+            migrationBuilder.AlterColumn<string>(coluna, "Contas", type: "character varying(20)", maxLength: 20, nullable: false,
+                oldClrType: typeof(string), oldType: "text");
         }
 
         migrationBuilder.CreateIndex("IX_Contas_Agencia_Numero", "Contas", new[] { "Agencia", "Numero" }, unique: true);
@@ -56,8 +57,8 @@ public sealed class ProtegeAcesso : Migration
 
         foreach (var coluna in new[] { "Agencia", "Numero" })
         {
-            migrationBuilder.AlterColumn<string>(coluna, "Contas", type: "nvarchar(max)", nullable: false,
-                oldClrType: typeof(string), oldType: "nvarchar(20)", oldMaxLength: 20);
+            migrationBuilder.AlterColumn<string>(coluna, "Contas", type: "text", nullable: false,
+                oldClrType: typeof(string), oldType: "character varying(20)", oldMaxLength: 20);
         }
     }
 

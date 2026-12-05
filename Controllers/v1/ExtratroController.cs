@@ -58,7 +58,7 @@ public sealed class ExtratroController(Contexto db, IExtratroRepository extratos
         {
             var credito = item.Tipo == nameof(TransacaoTipo.Deposito)
                 || (item.Tipo == nameof(TransacaoTipo.Transferencia) && item.ContaId_Destino == input.ContaId);
-            linhas.Add($"{item.DtInclusao:dd/MM/yyyy} {item.Tipo} {(credito ? "+" : "-")}{item.Valor:C}");
+            linhas.Add($"{item.DtInclusao.ToLocalTime():dd/MM/yyyy} {item.Tipo} {(credito ? "+" : "-")}{item.Valor:C}");
         }
 
         return Ok(linhas);

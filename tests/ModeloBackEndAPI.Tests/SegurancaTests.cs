@@ -49,16 +49,16 @@ public sealed class SegurancaTests
     }
 
     [Fact]
-    public void MigracaoSqlServerCorrespondeAoModeloEGeraScript()
+    public void MigracaoPostgreSqlCorrespondeAoModeloEGeraScript()
     {
         var options = new DbContextOptionsBuilder<Contexto>()
-            .UseSqlServer("server=localhost;database=teste;user id=teste").Options;
+            .UseNpgsql("Host=localhost;Database=teste;Username=teste").Options;
         using var db = new Contexto(options, new ConfigurationBuilder().Build());
 
         Assert.False(db.Database.HasPendingModelChanges());
         var script = db.GetService<IMigrator>().GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
         Assert.Contains("IDENTITY", script);
-        Assert.Contains("NEWID()", script);
+        Assert.Contains("gen_random_uuid()", script);
         Assert.Contains("IX_Usuarios_PublicId", script);
         Assert.Contains("IdempotenciasTransacao", script);
     }

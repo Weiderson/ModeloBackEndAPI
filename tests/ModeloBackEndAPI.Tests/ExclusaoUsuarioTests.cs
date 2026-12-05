@@ -136,7 +136,7 @@ public sealed class ExclusaoUsuarioTests
         ContaId = origem.Id!.Value,
         ContaId_Destino = destino?.Id,
         Descricao = "Lançamento de teste",
-        DtInclusao = DateTime.Now,
+        DtInclusao = DateTime.UtcNow,
         Tipo = destino is null ? "Pagamento" : "Transferencia",
         Valor = 10
     };

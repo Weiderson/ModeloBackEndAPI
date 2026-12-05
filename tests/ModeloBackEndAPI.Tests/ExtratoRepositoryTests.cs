@@ -38,7 +38,7 @@ public class ExtratoRepositoryTests
         };
         contexto.Conta.AddRange(contaConsultada, contaOrigem);
 
-        var agora = DateTime.Now;
+        var agora = DateTime.UtcNow;
         contexto.Transacao.AddRange(
             new Transacao
             {

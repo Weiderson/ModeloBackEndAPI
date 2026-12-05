@@ -15,9 +15,9 @@ namespace ModeloBackEndAPI.Migrations
                 name: "IdempotenciasTransacao",
                 columns: table => new
                 {
-                    TitularId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    ChaveHash = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
-                    PedidoHash = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false)
+                    TitularId = table.Column<Guid>(type: "uuid", nullable: false),
+                    ChaveHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    PedidoHash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false)
                 },
                 constraints: table =>
                 {

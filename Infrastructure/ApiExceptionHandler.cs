@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace ModeloBackEndAPI.Infrastructure;
 
@@ -9,8 +9,11 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
-        var conflito = exception is DbUpdateConcurrencyException or SqlException { Number: 1205 or 1222 }
-            or DbUpdateException { InnerException: SqlException { Number: 1205 or 1222 } };
+        var erroBanco = exception is DbUpdateException atualizacao ? atualizacao.InnerException : exception;
+        var conflito = exception is DbUpdateConcurrencyException || erroBanco is PostgresException
+        {
+            SqlState: PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.LockNotAvailable
+        };
         var status = conflito ? StatusCodes.Status409Conflict : StatusCodes.Status500InternalServerError;
         if (!conflito)
             logger.LogError("Falha na API. Tipo {TipoErro}. Solicitação {TraceId}.", exception.GetType().Name, context.TraceIdentifier);

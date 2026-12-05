@@ -397,5 +397,6 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 
-# SQL Server local do Docker Compose
+# Credenciais locais do Docker Compose
 /.env.sqlserver
+/.env.postgresql

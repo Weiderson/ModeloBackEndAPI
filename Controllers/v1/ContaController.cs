@@ -1,7 +1,7 @@
 using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.DTOs;
 using ModeloBackEndAPI.Application.Enums;
@@ -24,7 +24,7 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
     [RequestSizeLimit(RetornaArquivo.TamanhoRequisicao)]
     [RequestFormLimits(MultipartBodyLengthLimit = RetornaArquivo.TamanhoMaximo)]
     public Task<IActionResult> Add([FromForm] ContaInput input, CancellationToken cancellationToken) =>
-        GravarAsync(new Conta { TitularId = User.Id(), Situacao = nameof(Situacao.Ativa), DtInclusao = DateTime.Now },
+        GravarAsync(new Conta { TitularId = User.Id(), Situacao = nameof(Situacao.Ativa), DtInclusao = DateTime.UtcNow },
             input, novo: true, cancellationToken);
 
     [HttpGet]
@@ -97,7 +97,7 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
         if (conta.Saldo != 0)
             return Problem(statusCode: StatusCodes.Status409Conflict, detail: "A conta precisa estar com saldo zerado para ser excluída.");
 
-        conta.DtExclusao = DateTime.Now;
+        conta.DtExclusao = DateTime.UtcNow;
         await db.SaveChangesAsync(cancellationToken);
         return Ok();
     }
@@ -158,11 +158,11 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
             }
             else
             {
-                conta.DtAlteracao = DateTime.Now;
+                conta.DtAlteracao = DateTime.UtcNow;
                 await db.SaveChangesAsync(cancellationToken);
             }
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             arquivos.Remover(novoArquivo);
             return Problem(statusCode: StatusCodes.Status409Conflict, detail: "Conta existente.");

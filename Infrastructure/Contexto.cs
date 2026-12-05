@@ -28,7 +28,7 @@ namespace ModeloBackEndAPI.Infrastructure
         {
             if (!optionsBuilder.IsConfigured && !string.IsNullOrWhiteSpace(_connectionString))
             {
-                optionsBuilder.UseSqlServer(_connectionString);
+                optionsBuilder.UseNpgsql(_connectionString);
             }
         }
 
