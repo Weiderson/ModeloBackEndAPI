@@ -67,6 +67,7 @@ builder.Services.AddDbContext<Contexto>(options =>
 });
 builder.Services.AddScoped<IExtratroRepository, ExtratoRepository>();
 builder.Services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
+builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<Contexto>());
 builder.Services.AddScoped<UsuarioService>();
 builder.Services.AddScoped<ITokenService>(_ => new TokenService(signingKey, issuer, audience));
 builder.Services.AddHttpClient<RetornaReceita>(client =>

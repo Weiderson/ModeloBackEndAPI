@@ -17,7 +17,7 @@ namespace ModeloBackEndAPI.Controllers.v1;
 [ApiController]
 [Route("api/v{version:apiVersion}/Transacao")]
 [ApiVersion("1.0")]
-public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambiente, IConfiguration configuracao) : ControllerBase
+public sealed class TransacaoController(Contexto db, IUnitOfWork unitOfWork, IWebHostEnvironment ambiente, IConfiguration configuracao) : ControllerBase
 {
     private const string CabecalhoIdempotencia = "Idempotency-Key";
 
@@ -78,7 +78,7 @@ public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambient
             try
             {
                 // A chave única faz reenvios concorrentes aguardarem a gravação anterior.
-                await db.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
             }
             catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
@@ -152,7 +152,7 @@ public sealed class TransacaoController(Contexto db, IWebHostEnvironment ambient
         });
 
         // O EF usa uma transação para as alterações desta gravação no provedor relacional.
-        await db.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Ok();
     }
 

@@ -6,7 +6,7 @@ namespace ModeloBackEndAPI.Infrastructure
     /// <summary>
     /// Representa o contexto de acesso aos dados da aplicação.
     /// </summary>
-    public partial class Contexto : DbContext
+    public partial class Contexto : DbContext, IUnitOfWork
     {
         private readonly IConfiguration _configuration;
         private readonly string _connectionString;

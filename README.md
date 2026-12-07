@@ -2,7 +2,7 @@
 
 API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e PostgreSQL 18 com Npgsql. As rotas são versionadas em `/api/v1` e `/api/v2`.
 
-A versão de referência com SQL Server está disponível na branch `baseline/sql-server-docker`.
+O histórico do projeto inclui a [versão .NET 9 com MySQL](https://github.com/Weiderson/ModeloBackEndAPI/tree/8cf081246bdbc0da7c62c307a50eaaac6f12c9da) e a [versão .NET 10 com SQL Server](https://github.com/Weiderson/ModeloBackEndAPI/tree/8c523dc607742c7cca0d01b3701b67c883612f23).
 
 ## Executar localmente
 
@@ -103,7 +103,13 @@ Para permitir chamadas de clientes web em outras origens, configure a lista `Cor
 - A exclusão do usuário é lógica nas duas versões. Qualquer conta com saldo positivo ou negativo bloqueia a operação com `409`. Com todos os saldos zerados, o usuário e suas contas são arquivados, os anexos deixam de estar acessíveis e as transferências compartilhadas seguem no extrato da outra parte enquanto a conta dela estiver ativa.
 - Na exclusão avulsa de conta, saldo diferente de zero retorna `409`. Com saldo zerado, a v1 marca a conta como excluída e a v2 faz a remoção física.
 
+## Gravação com Unit of Work
+
+O `IUnitOfWork` usa o mesmo `Contexto` do EF Core para salvar as alterações de contas, usuários e transações. Em uma transferência, o débito, o crédito e o registro da movimentação ficam na mesma transação do PostgreSQL. Se a operação falhar, as alterações daquela transferência são desfeitas.
+
 ## Testes
+
+Sem os bancos de teste configurados, os quatro testes que precisam do PostgreSQL são ignorados.
 
 ```powershell
 dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj

@@ -2,6 +2,7 @@ using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.Services;
+using ModeloBackEndAPI.Domain.Model;
 using ModeloBackEndAPI.Infrastructure;
 using System.ComponentModel.DataAnnotations;
 
@@ -10,7 +11,7 @@ namespace ModeloBackEndAPI.Controllers.v2;
 [ApiController]
 [Route("api/v{version:apiVersion}/Conta")]
 [ApiVersion("2.0")]
-public sealed class ContaController(Contexto db, RetornaArquivo arquivos) : ControllerBase
+public sealed class ContaController(Contexto db, IUnitOfWork unitOfWork, RetornaArquivo arquivos) : ControllerBase
 {
     [HttpGet("{id}")]
     public async Task<IActionResult> Get(
@@ -35,7 +36,7 @@ public sealed class ContaController(Contexto db, RetornaArquivo arquivos) : Cont
             return Problem(statusCode: StatusCodes.Status409Conflict, detail: "A conta precisa estar com saldo zerado para ser excluída.");
 
         db.Conta.Remove(conta);
-        await db.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         if (conta.LocalArquivo is { Length: > 0 } nome && nome == RetornaArquivo.Nome(nome))
             arquivos.Remover(nome);
         return Ok();

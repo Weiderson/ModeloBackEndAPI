@@ -71,7 +71,7 @@ public sealed class MigracaoLegadoPostgreSqlTests
         Assert.Equal(data, lancamento.DtInclusao);
         Assert.Equal("Transferência anterior à migração", lancamento.Descricao);
 
-        var usuarios = new UsuarioService(db, new PasswordHasher<Usuario>());
+        var usuarios = new UsuarioService(db, db, new PasswordHasher<Usuario>());
         Assert.NotNull(await usuarios.AutenticarAsync(
             new LoginInput { Email = email.ToLowerInvariant(), Senha = senha }, CancellationToken.None));
         db.ChangeTracker.Clear();

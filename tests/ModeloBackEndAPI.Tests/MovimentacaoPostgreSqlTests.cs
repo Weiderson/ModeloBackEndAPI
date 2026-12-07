@@ -63,7 +63,7 @@ public sealed class MovimentacaoPostgreSqlTests
         Assert.Equal(1, await db.Transacao.CountAsync(item => item.ContaId == origem.Id));
 
         var arquivos = new RetornaArquivo(WebApplication.CreateBuilder().Environment, NullLogger<RetornaArquivo>.Instance);
-        var controller = new Controllers.v2.ContaController(db, arquivos)
+        var controller = new Controllers.v2.ContaController(db, db, arquivos)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

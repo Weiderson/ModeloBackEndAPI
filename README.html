@@ -24,7 +24,7 @@ pre{padding:.8rem 1rem;overflow:auto}pre code{padding:0;overflow-wrap:normal}
 <main>
 <h1>Modelo API Backend com .NET 10</h1>
 <p>API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e PostgreSQL 18 com Npgsql. As rotas são versionadas em <code>/api/v1</code> e <code>/api/v2</code>.</p>
-<p>A versão de referência com SQL Server está disponível na branch <code>baseline/sql-server-docker</code>.</p>
+<p>O histórico do projeto inclui a <a href="https://github.com/Weiderson/ModeloBackEndAPI/tree/8cf081246bdbc0da7c62c307a50eaaac6f12c9da">versão .NET 9 com MySQL</a> e a <a href="https://github.com/Weiderson/ModeloBackEndAPI/tree/8c523dc607742c7cca0d01b3701b67c883612f23">versão .NET 10 com SQL Server</a>.</p>
 <h2 id="executar-localmente">Executar localmente</h2>
 <p>Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, <a href="#postgresql-no-docker-e-migracoes">inicie o PostgreSQL e aplique as migrações</a> na mesma janela antes de executar <code>dotnet run</code>.</p>
 <pre><code>$bytes = New-Object byte[] 32
@@ -88,7 +88,10 @@ dotnet ef database update --project ModeloBackEndAPI.csproj</code></pre>
 <li>A exclusão do usuário é lógica nas duas versões. Qualquer conta com saldo positivo ou negativo bloqueia a operação com <code>409</code>. Com todos os saldos zerados, o usuário e suas contas são arquivados, os anexos deixam de estar acessíveis e as transferências compartilhadas seguem no extrato da outra parte enquanto a conta dela estiver ativa.</li>
 <li>Na exclusão avulsa de conta, saldo diferente de zero retorna <code>409</code>. Com saldo zerado, a v1 marca a conta como excluída e a v2 faz a remoção física.</li>
 </ul>
+<h2 id="gravacao-com-unit-of-work">Gravação com Unit of Work</h2>
+<p>O <code>IUnitOfWork</code> usa o mesmo <code>Contexto</code> do EF Core para salvar as alterações de contas, usuários e transações. Em uma transferência, o débito, o crédito e o registro da movimentação ficam na mesma transação do PostgreSQL. Se a operação falhar, as alterações daquela transferência são desfeitas.</p>
 <h2 id="testes">Testes</h2>
+<p>Sem os bancos de teste configurados, os quatro testes que precisam do PostgreSQL são ignorados.</p>
 <pre><code>dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj</code></pre>
 <p>Para incluir os testes relacionais no contêiner, execute o script com <code>-BancosDeTeste</code>. Ele cria dois bancos descartáveis e configura <code>MODELOBACKENDAPI_TEST_POSTGRESQL</code> e <code>MODELOBACKENDAPI_TEST_LEGACY_POSTGRESQL</code> na sessão. A suíte verifica a migração de dados legados, o rollback de movimentações concorrentes e o reenvio de uma transferência sem duplicar o lançamento no extrato.</p>
 <pre><code>.\Iniciar-PostgreSql.ps1 -BancosDeTeste

@@ -9,7 +9,7 @@ using System.Text;
 
 namespace ModeloBackEndAPI.Application.Services;
 
-public sealed class UsuarioService(Contexto db, IPasswordHasher<Usuario> hasher)
+public sealed class UsuarioService(Contexto db, IUnitOfWork unitOfWork, IPasswordHasher<Usuario> hasher)
 {
     public static string NormalizarEmail(string email) => email.Trim().ToUpperInvariant();
 
@@ -51,7 +51,7 @@ public sealed class UsuarioService(Contexto db, IPasswordHasher<Usuario> hasher)
                     lancamento.DtExclusao = agora;
             }
 
-            await db.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
             return ResultadoExclusao.Arquivado;
         }, cancellationToken);
     public async Task<Usuario?> AutenticarAsync(LoginInput input, CancellationToken cancellationToken)
@@ -68,7 +68,7 @@ public sealed class UsuarioService(Contexto db, IPasswordHasher<Usuario> hasher)
         if (resultado == PasswordVerificationResult.SuccessRehashNeeded)
         {
             DefinirSenha(usuario, input.Senha);
-            await db.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
         return usuario;

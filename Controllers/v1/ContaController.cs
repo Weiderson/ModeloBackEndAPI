@@ -16,7 +16,7 @@ namespace ModeloBackEndAPI.Controllers.v1;
 [ApiController]
 [Route("api/v{version:apiVersion}/Conta")]
 [ApiVersion("1.0")]
-public sealed class ContaController(Contexto db, RetornaReceita receita, RetornaArquivo arquivos) : ControllerBase
+public sealed class ContaController(Contexto db, IUnitOfWork unitOfWork, RetornaReceita receita, RetornaArquivo arquivos) : ControllerBase
 {
     [HttpPost]
     [Consumes("multipart/form-data")]
@@ -98,7 +98,7 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
             return Problem(statusCode: StatusCodes.Status409Conflict, detail: "A conta precisa estar com saldo zerado para ser excluída.");
 
         conta.DtExclusao = DateTime.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Ok();
     }
 
@@ -146,7 +146,7 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
                         return false;
 
                     db.Conta.Add(conta);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
                     return true;
                 }, cancellationToken);
 
@@ -159,7 +159,7 @@ public sealed class ContaController(Contexto db, RetornaReceita receita, Retorna
             else
             {
                 conta.DtAlteracao = DateTime.UtcNow;
-                await db.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
             }
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })

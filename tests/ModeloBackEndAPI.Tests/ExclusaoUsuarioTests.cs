@@ -97,7 +97,7 @@ public sealed class ExclusaoUsuarioTests
 
     internal static Task<IActionResult> ExcluirAsync(Contexto db, Usuario usuario, bool v2)
     {
-        var usuarios = new UsuarioService(db, new PasswordHasher<Usuario>());
+        var usuarios = new UsuarioService(db, db, new PasswordHasher<Usuario>());
         var tokens = new TokenService(new SymmetricSecurityKey(new byte[32]), "teste", "teste");
         var principal = new ClaimsPrincipal(
             new ClaimsIdentity([new Claim(JwtRegisteredClaimNames.Sub, usuario.PublicId.ToString())], "Teste"));
@@ -105,7 +105,7 @@ public sealed class ExclusaoUsuarioTests
         return v2
             ? new Controllers.v2.UsuarioController(usuarios, tokens) { ControllerContext = contexto }
                 .Delete(usuario.Email, CancellationToken.None)
-            : new Controllers.v1.UsuarioController(db, usuarios, tokens) { ControllerContext = contexto }
+            : new Controllers.v1.UsuarioController(db, db, usuarios, tokens) { ControllerContext = contexto }
                 .Delete(usuario.Email, CancellationToken.None);
     }
 

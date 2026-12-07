@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using ModeloBackEndAPI.Application.DTOs;
 using ModeloBackEndAPI.Application.Services;
 using ModeloBackEndAPI.Application.Services.Token;
+using ModeloBackEndAPI.Domain.Model;
 using ModeloBackEndAPI.Infrastructure;
 
 namespace ModeloBackEndAPI.Controllers.v1;
@@ -15,7 +16,7 @@ namespace ModeloBackEndAPI.Controllers.v1;
 [ApiController]
 [Route("api/v{version:apiVersion}/Usuario")]
 [ApiVersion("1.0")]
-public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITokenService tokens) : ControllerBase
+public sealed class UsuarioController(Contexto db, IUnitOfWork unitOfWork, UsuarioService usuarios, ITokenService tokens) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -55,7 +56,7 @@ public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITok
         db.Usuario.Add(usuario);
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
@@ -80,7 +81,7 @@ public sealed class UsuarioController(Contexto db, UsuarioService usuarios, ITok
         usuario.DtAlteracao = DateTime.UtcNow;
         usuario.SessionId = Guid.NewGuid();
         usuarios.DefinirSenha(usuario, input.Senha);
-        await db.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
         return Ok();
     }
 

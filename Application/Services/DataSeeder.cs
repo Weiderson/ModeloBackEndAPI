@@ -138,7 +138,7 @@ namespace ModeloBackEndAPI.Application.Services
                     DtExclusao = null,
                 });
 
-                context.SaveChanges();
+                scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChanges();
             }
         }
     }

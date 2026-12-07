@@ -34,7 +34,7 @@ public sealed class SegurancaTests
         db.Usuario.Add(usuario);
         await db.SaveChangesAsync();
 
-        var service = new UsuarioService(db, new PasswordHasher<Usuario>());
+        var service = new UsuarioService(db, db, new PasswordHasher<Usuario>());
 
         var invalido = await service.AutenticarAsync(
             new LoginInput { Email = usuario.Email, Senha = "uma senha incorreta" }, CancellationToken.None);
