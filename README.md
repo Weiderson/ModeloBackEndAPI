@@ -2,8 +2,6 @@
 
 API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e PostgreSQL 18 com Npgsql. As rotas são versionadas em `/api/v1` e `/api/v2`.
 
-O histórico do projeto inclui a [versão .NET 9 com MySQL](https://github.com/Weiderson/ModeloBackEndAPI/tree/8cf081246bdbc0da7c62c307a50eaaac6f12c9da) e a [versão .NET 10 com SQL Server](https://github.com/Weiderson/ModeloBackEndAPI/tree/8c523dc607742c7cca0d01b3701b67c883612f23).
-
 ## Executar localmente
 
 Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, [inicie o PostgreSQL e aplique as migrações](#postgresql-no-docker-e-migrações) na mesma janela antes de executar `dotnet run`.
