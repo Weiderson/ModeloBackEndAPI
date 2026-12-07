@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Modelo API Backend com .NET 10</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif}
+body{margin:0;padding:clamp(1rem,4vw,3rem);color:#182030;background:#fff}
+main{max-width:52rem;margin:0 auto}
+h1,h2,h3{line-height:1.2}h1{font-size:clamp(1.9rem,5vw,2.8rem);margin:0 0 1rem}
+h2{font-size:1.45rem;margin:2rem 0 .6rem;padding-bottom:.35rem;border-bottom:1px solid #c9d2df}
+h3{font-size:1.12rem;margin:1.4rem 0 .55rem}
+p,ul,pre{margin:.65rem 0 1rem}ul{padding-left:1.4rem}li+li{margin-top:.45rem}
+a{color:#174ab0}a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+code,pre{font-family:Consolas,monospace;background:#edf1f7;border-radius:.3rem}
+code{padding:.12em .3em;overflow-wrap:anywhere}
+pre{padding:.8rem 1rem;overflow:auto}pre code{padding:0;overflow-wrap:normal}
+@media(prefers-color-scheme:dark){body{color:#e8edf5;background:#141a23}h2{border-color:#465063}a{color:#a0bfff}code,pre{background:#212c3c}}
+@media print{body{background:#fff;color:#111;padding:0}main{max-width:none}a{color:inherit}h2,h3{break-after:avoid}pre{white-space:pre-wrap}}
+</style>
+</head>
+<body>
+<main>
+<h1>Modelo API Backend com .NET 10</h1>
+<p>API REST para cadastro de usuários, gestão de contas, movimentações financeiras, saldos, extratos e anexos. O projeto usa ASP.NET Core, Entity Framework Core 10.0.15 e PostgreSQL 18 com Npgsql. As rotas são versionadas em <code>/api/v1</code> e <code>/api/v2</code>.</p>
+<p>O histórico do projeto inclui a <a href="https://github.com/Weiderson/ModeloBackEndAPI/tree/8cf081246bdbc0da7c62c307a50eaaac6f12c9da">versão .NET 9 com MySQL</a> e a <a href="https://github.com/Weiderson/ModeloBackEndAPI/tree/8c523dc607742c7cca0d01b3701b67c883612f23">versão .NET 10 com SQL Server</a>.</p>
+<h2 id="executar-localmente">Executar localmente</h2>
+<p>Instale o SDK do .NET 10 e abra o PowerShell na raiz do projeto. Gere uma chave JWT de desenvolvimento. Para rodar com persistência e testar movimentações, <a href="#postgresql-no-docker-e-migracoes">inicie o PostgreSQL e aplique as migrações</a> na mesma janela antes de executar <code>dotnet run</code>.</p>
+<pre><code>$bytes = New-Object byte[] 32
+$gerador = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $gerador.GetBytes($bytes)
+    $env:Jwt__Key = [Convert]::ToBase64String($bytes)
+} finally {
+    $gerador.Dispose()
+}</code></pre>
+<pre><code>dotnet run --launch-profile https</code></pre>
+<p>O perfil <code>https</code> disponibiliza a API em <a href="https://localhost:7141">https://localhost:7141</a> e a documentação em <a href="https://localhost:7141/swagger">Swagger</a>. Se o certificado local ainda não for confiável, execute <code>dotnet dev-certs https --trust</code> e tente novamente.</p>
+<p>Em desenvolvimento, a API usa InMemory quando <code>ConnectionStrings__DefaultConnection</code> está ausente. Os dados desse perfil somem ao reiniciar a aplicação e o endpoint de movimentações retorna <code>503</code>. Fora de desenvolvimento, configure a conexão com o PostgreSQL.</p>
+<h2 id="autenticacao-com-jwt">Autenticação com JWT</h2>
+<p>O <strong>JWT é o token que você recebe após o login</strong>. Envie esse token nas chamadas seguintes para que a API identifique seu usuário. A chave <code>Jwt__Key</code> é usada pela API para assinar e validar os tokens e deve ficar no servidor.</p>
+<h3 id="1-cadastre-um-usuario">1. Cadastre um usuário</h3>
+<p>Com a API rodando, abra outra janela do PowerShell. O cadastro público usa <code>POST /api/v1/Usuario</code> e recebe nome, e-mail e senha no corpo JSON. A senha precisa ter entre 12 e 128 caracteres. Os valores abaixo são exemplos para uso local.</p>
+<pre><code>$api = 'https://localhost:7141'
+$email = 'titular@exemplo.invalid'
+$senha = 'Senha-De-Exemplo!42'
+$cadastro = @{ nome = 'Titular de teste'; email = $email; senha = $senha } | ConvertTo-Json
+
+Invoke-RestMethod &quot;$api/api/v1/Usuario&quot; -Method Post -ContentType 'application/json' -Body $cadastro</code></pre>
+<h3 id="2-faca-login-para-receber-o-token">2. Faça login para receber o token</h3>
+<p>Envie e-mail e senha no corpo JSON para <code>POST /api/v1/Usuario/Login</code> ou <code>POST /api/v2/Usuario/Login</code>. A resposta contém a propriedade <code>token</code>.</p>
+<pre><code>$credenciais = @{ email = $email; senha = $senha } | ConvertTo-Json
+$login = Invoke-RestMethod &quot;$api/api/v1/Usuario/Login&quot; -Method Post -ContentType 'application/json' -Body $credenciais</code></pre>
+<h3 id="3-use-o-token-nas-chamadas-protegidas">3. Use o token nas chamadas protegidas</h3>
+<p>No cabeçalho HTTP <code>Authorization</code>, envie <code>Bearer</code>, um espaço e o token recebido. O exemplo consulta o usuário autenticado.</p>
+<pre><code>$cabecalhos = @{ Authorization = &quot;Bearer $($login.token)&quot; }
+Invoke-RestMethod &quot;$api/api/v1/Usuario&quot; -Headers $cabecalhos</code></pre>
+<p>O token vale por <strong>1 hora</strong>. A API confere a assinatura, o prazo de validade e se a sessão continua ativa. Um token ausente, inválido, vencido ou revogado resulta em <code>401</code>. Após trocar a senha, faça login novamente para receber outro token. A exclusão do usuário também revoga a sessão. As verificações de titularidade limitam o acesso às próprias contas, aos anexos e aos extratos.</p>
+<h3 id="chave-e-configuracao-em-producao">Chave e configuração em produção</h3>
+<ul>
+<li>Forneça <code>Jwt__Key</code> pelo gerenciador de segredos ou pelo ambiente de execução. Use uma chave aleatória com pelo menos 32 bytes e mantenha-a fora do código e do repositório.</li>
+<li><code>Jwt__Issuer</code> identifica quem emite o token e assume <code>ModeloBackEndAPI</code> por padrão. <code>Jwt__Audience</code> identifica para quem ele se destina e assume <code>ModeloBackEndAPI.Clients</code>.</li>
+<li>Se uma implantação usou a chave versionada anteriormente, gere uma chave nova. A rotação invalida os tokens assinados com a chave anterior.</li>
+</ul>
+<h2 id="postgresql-no-docker-e-migracoes">PostgreSQL no Docker e migrações</h2>
+<p>Inicie o Docker Desktop com contêineres Linux e gere a chave JWT da seção de execução local. O Compose inicia o PostgreSQL 18 em <code>127.0.0.1:15432</code> e guarda os dados em um volume. Na primeira execução, o script gera a senha do usuário <code>modelobackendapi</code> em <code>.env.postgresql</code>, um arquivo local ignorado pelo Git. Preserve esse arquivo junto com o volume para reutilizar o banco.</p>
+<pre><code>.\Iniciar-PostgreSql.ps1
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+dotnet tool restore
+dotnet ef database update --project ModeloBackEndAPI.csproj</code></pre>
+<p>Com as migrações aplicadas, execute <code>dotnet run --launch-profile https</code> na mesma janela. <code>docker compose --env-file .env.postgresql stop</code> para o contêiner e preserva o volume. Para outras instâncias, configure a conexão via <code>ConnectionStrings__DefaultConnection</code>. Instantes de inclusão, alteração e exclusão são armazenados em UTC.</p>
+<p>A migração <code>IdempotenciaMovimentacoes</code> cria a tabela usada pelo cabeçalho <code>Idempotency-Key</code>. O contêiner inicia com um banco PostgreSQL novo. A migração de acesso gera o <code>PublicId</code> dos usuários existentes ao atualizar um banco PostgreSQL com o esquema inicial. Contas legadas precisam do vínculo com o titular verificado em <code>TitularId</code> para aparecer na API.</p>
+<p>Para permitir chamadas de clientes web em outras origens, configure a lista <code>Cors:Origins</code>. A variável <code>Cors__Origins__0</code> define a primeira origem permitida.</p>
+<h2 id="contratos-e-regras-das-versoes-v1-e-v2">Contratos e regras das versões v1 e v2</h2>
+<ul>
+<li><code>PUT /api/v1/Usuario</code> recebe <code>nome</code>, <code>senhaAtual</code> e a nova <code>senha</code> em JSON. O campo <code>email</code> é opcional. Se enviado, deve corresponder ao usuário autenticado.</li>
+<li>As transferências debitam a conta de origem do titular autenticado.</li>
+<li><code>POST /api/v1/Transacao</code> exige o parâmetro <code>Tipo</code> na query string. Omitir esse campo retorna <code>400</code>.</li>
+<li>Para poder reenviar uma movimentação após um timeout, envie um valor único no cabeçalho <code>Idempotency-Key</code>, como um UUID. Use até 128 caracteres ASCII visíveis, sem vírgulas. Ao reenviar a mesma ordem com a mesma chave, a API devolve <code>200</code> sem gravar outro lançamento. A mesma chave com uma ordem diferente retorna <code>409</code>. A chave é vinculada ao titular e só fica registrada quando a movimentação é concluída. Use uma nova chave para cada nova ordem.</li>
+<li>O Swagger em desenvolvimento exibe contratos OpenAPI 3.1 separados em <code>/swagger/v1/swagger.json</code> e <code>/swagger/v2/swagger.json</code>.</li>
+<li>O cadastro e a atualização de contas recebem <code>multipart/form-data</code> com CNPJ, agência, número, relacionamento e um arquivo JPEG ou PNG de até 5 MiB. A API define o saldo inicial e os campos de controle.</li>
+<li>Mantenha os anexos disponíveis para as instâncias que atendem a API. Em instalações com várias instâncias, use armazenamento compartilhado. Após uma falha de infraestrutura com resultado de gravação incerto, confira os anexos órfãos contra as referências no banco.</li>
+<li>As listagens de contas, transações e extratos aceitam <code>offset</code> e <code>limite</code>. O padrão é 50 itens e o máximo é 100.</li>
+<li>Listas vazias de contas e transações retornam <code>200</code> com <code>[]</code>. Se a conta existe e o período está vazio, o extrato retorna <code>200</code> com o saldo e sem lançamentos.</li>
+<li>IDs de conta menores que 1 retornam <code>400</code>. Um ID válido sem recurso acessível ao titular retorna <code>404</code>. Erros <code>400</code>, <code>404</code> e <code>409</code> das ações são retornados como <code>application/problem+json</code>.</li>
+<li>Depósitos simulados exigem PostgreSQL em desenvolvimento e <code>Transacoes__DepositosSimulados=true</code>. Depósitos em produção dependem de integração com a origem do crédito.</li>
+<li>A exclusão do usuário é lógica nas duas versões. Qualquer conta com saldo positivo ou negativo bloqueia a operação com <code>409</code>. Com todos os saldos zerados, o usuário e suas contas são arquivados, os anexos deixam de estar acessíveis e as transferências compartilhadas seguem no extrato da outra parte enquanto a conta dela estiver ativa.</li>
+<li>Na exclusão avulsa de conta, saldo diferente de zero retorna <code>409</code>. Com saldo zerado, a v1 marca a conta como excluída e a v2 faz a remoção física.</li>
+</ul>
+<h2 id="gravacao-com-unit-of-work">Gravação com Unit of Work</h2>
+<p>O <code>IUnitOfWork</code> usa o mesmo <code>Contexto</code> do EF Core para salvar as alterações de contas, usuários e transações. Em uma transferência, o débito, o crédito e o registro da movimentação ficam na mesma transação do PostgreSQL. Se a operação falhar, as alterações daquela transferência são desfeitas.</p>
+<h2 id="testes">Testes</h2>
+<p>Sem os bancos de teste configurados, os quatro testes que precisam do PostgreSQL são ignorados.</p>
+<pre><code>dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj</code></pre>
+<p>Para incluir os testes relacionais no contêiner, execute o script com <code>-BancosDeTeste</code>. Ele cria dois bancos descartáveis e configura <code>MODELOBACKENDAPI_TEST_POSTGRESQL</code> e <code>MODELOBACKENDAPI_TEST_LEGACY_POSTGRESQL</code> na sessão. A suíte verifica a migração de dados legados, o rollback de movimentações concorrentes e o reenvio de uma transferência sem duplicar o lançamento no extrato.</p>
+<pre><code>.\Iniciar-PostgreSql.ps1 -BancosDeTeste
+dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj -c Release</code></pre>
+<h2 id="referencias">Referências</h2>
+<ul>
+<li><a href="Docs/auditoria-api.html">Relatório de auditoria anterior às correções</a></li>
+<li><a href="https://hub.docker.com/_/postgres">Imagem oficial do PostgreSQL</a></li>
+<li><a href="https://www.npgsql.org/efcore/">Provedor Npgsql para EF Core</a></li>
+<li><a href="https://receitaws.com.br/">ReceitaWS</a>, consultada pela API para obter o nome associado ao CNPJ.</li>
+<li><a href="https://visualstudio.microsoft.com/pt-br/downloads/">Visual Studio</a></li>
+</ul>
+<h2 id="autor">Autor</h2>
+<p><strong>Weiderson Mendes Queiroz - Analista Desenvolvedor .NET</strong></p>
+<ul>
+<li><a href="https://www.linkedin.com/in/weiderson">LinkedIn</a></li>
+<li><a href="mailto:weidersn@protonmail.com">E-mail</a></li>
+</ul>
+</main>
+</body>
+</html>

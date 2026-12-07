@@ -1,289 +1,180 @@
-﻿using Asp.Versioning;
-using AutoMapper;
-using DesafioBackendAPI.Application.DTOs;
-using DesafioBackendAPI.Application.Services;
-using DesafioBackendAPI.Domain.Model;
-using DesafioBackendAPI.Infrastructure;
+using Asp.Versioning;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Cryptography;
+using ModeloBackEndAPI.Application.DTOs;
+using ModeloBackEndAPI.Application.Enums;
+using ModeloBackEndAPI.Application.Services;
+using ModeloBackEndAPI.Domain.Model;
+using ModeloBackEndAPI.Infrastructure;
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
-namespace DesafioBackendAPI.Controllers.v1
+namespace ModeloBackEndAPI.Controllers.v1;
+
+[ApiController]
+[Route("api/v{version:apiVersion}/Conta")]
+[ApiVersion("1.0")]
+public sealed class ContaController(Contexto db, IUnitOfWork unitOfWork, RetornaReceita receita, RetornaArquivo arquivos) : ControllerBase
 {
-    [ApiController]
-    [Route("api/v{version:apiVersion}/Conta")]
-    [ApiVersion("1.0")]
-    public class ContaController : ControllerBase
+    [HttpPost]
+    [Consumes("multipart/form-data")]
+    [EnableRateLimiting("arquivos")]
+    [RequestSizeLimit(RetornaArquivo.TamanhoRequisicao)]
+    [RequestFormLimits(MultipartBodyLengthLimit = RetornaArquivo.TamanhoMaximo)]
+    public Task<IActionResult> Add([FromForm] ContaInput input, CancellationToken cancellationToken) =>
+        GravarAsync(new Conta { TitularId = User.Id(), Situacao = nameof(Situacao.Ativa), DtInclusao = DateTime.UtcNow },
+            input, novo: true, cancellationToken);
+
+    [HttpGet]
+    public async Task<IActionResult> Get(
+        [FromQuery, Range(0, int.MaxValue)] int offset = 0,
+        [FromQuery, Range(1, 100)] int limite = 50,
+        CancellationToken cancellationToken = default)
     {
-        private readonly Contexto _db;
-        private readonly IContaRepository _repository;
-        private readonly ILogger<ContaController> _logger;
-        private readonly IMapper _mapper;
-        private readonly IBaseRepository _baseRepository;
+        var contas = await db.Conta.Visiveis(User.Id()).OrderBy(conta => conta.Id).Skip(offset).Take(limite)
+            .ProjetarAsync(cancellationToken);
+        return Ok(contas);
+    }
 
+    [HttpGet("{id}")]
+    public async Task<IActionResult> Get(
+        [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,
+        CancellationToken cancellationToken)
+    {
+        var contas = await db.Conta.Visiveis(User.Id()).Where(conta => conta.Id == id).ProjetarAsync(cancellationToken);
+        return contas.Count == 0
+            ? Problem(statusCode: StatusCodes.Status404NotFound, detail: "Conta inexistente.")
+            : Ok(contas[0]);
+    }
 
-        public ContaController(Contexto db, ILogger<ContaController> logger, IContaRepository repository, IMapper mapper, IBaseRepository baseRepository)
+    [HttpGet("Download/{nome}")]
+    [EnableRateLimiting("arquivos")]
+    public async Task<IActionResult> Download(string nome, CancellationToken cancellationToken)
+    {
+        // Os registros antigos podem conter o prefixo Armazenamento com o separador do sistema original.
+        var caminhos = await db.Conta.Visiveis(User.Id())
+            .Where(conta => conta.LocalArquivo == nome || conta.LocalArquivo == "Armazenamento/" + nome
+                || conta.LocalArquivo == "Armazenamento\\" + nome)
+            .Select(conta => conta.LocalArquivo)
+            .ToListAsync(cancellationToken);
+        if (!caminhos.Any(caminho => string.Equals(RetornaArquivo.Nome(caminho), nome, StringComparison.Ordinal)))
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Anexo inexistente.");
+
+        var stream = arquivos.Abrir(nome);
+        return stream is null
+            ? Problem(statusCode: StatusCodes.Status404NotFound, detail: "Anexo inexistente.")
+            : File(stream, "application/octet-stream", nome, enableRangeProcessing: true);
+    }
+
+    [HttpPut("{id}")]
+    [Consumes("multipart/form-data")]
+    [EnableRateLimiting("arquivos")]
+    [RequestSizeLimit(RetornaArquivo.TamanhoRequisicao)]
+    [RequestFormLimits(MultipartBodyLengthLimit = RetornaArquivo.TamanhoMaximo)]
+    public async Task<IActionResult> Update(
+        [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,
+        [FromForm] ContaInput input, CancellationToken cancellationToken)
+    {
+        var conta = await db.Conta.Visiveis(User.Id()).SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (conta is null)
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Conta inexistente.");
+        if (!conta.Ativa())
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Conta inativa.");
+
+        return await GravarAsync(conta, input, novo: false, cancellationToken);
+    }
+
+    [HttpDelete("{id}")]
+    public async Task<IActionResult> Delete(
+        [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,
+        CancellationToken cancellationToken)
+    {
+        var conta = await db.Conta.Visiveis(User.Id()).SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+        if (conta is null)
+            return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Conta inexistente.");
+        if (conta.Saldo != 0)
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "A conta precisa estar com saldo zerado para ser excluída.");
+
+        conta.DtExclusao = DateTime.UtcNow;
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return Ok();
+    }
+
+    private async Task<IActionResult> GravarAsync(Conta conta, ContaInput input, bool novo, CancellationToken cancellationToken)
+    {
+        var extensao = await RetornaArquivo.IdentificarAsync(input.Arquivo, cancellationToken);
+        if (extensao is null)
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "Envie um arquivo PNG ou JPEG de até 5 MiB.");
+
+        if (await db.Conta.AnyAsync(item => item.Agencia == input.Agencia && item.Numero == input.Numero
+            && item.Id != conta.Id, cancellationToken))
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "Conta existente.");
+
+        string? nome;
+        try
         {
-            _db = db;
-            _repository = repository;
-            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _mapper = mapper;
-            _baseRepository = baseRepository;
+            nome = (await receita.BuscarAsync(input.Cnpj, cancellationToken))?.Nome;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Serviço de consulta de CNPJ indisponível.");
         }
 
-        #region CRUD
+        if (string.IsNullOrWhiteSpace(nome))
+            return Problem(statusCode: StatusCodes.Status400BadRequest, detail: "O CNPJ informado não pôde ser confirmado na ReceitaWS.");
 
-        [HttpPost, DisableRequestSizeLimit]
-        public async Task<IActionResult> Add(ContaDTO contadto)
+        var anterior = conta.LocalArquivo;
+        var novoArquivo = await arquivos.SalvarAsync(input.Arquivo, extensao, cancellationToken);
+        try
         {
-            try
+            conta.Numero = input.Numero;
+            conta.Agencia = input.Agencia;
+            conta.Cnpj = input.Cnpj;
+            conta.Relacionamento = input.Relacionamento.ToString();
+            conta.NomeCompleto = nome;
+            conta.LocalArquivo = novoArquivo;
+            if (novo)
             {
-                _logger.LogInformation("Adicionando registro...");
-
-                if (contadto == null)
-                    return BadRequest("Dados não podem ser nulos.");
-
-                if (!FormataString.SomenteNumeros(contadto.Cnpj))
-                    return BadRequest("CNPJ deve conter apenas números.");
-
-                if (contadto.Cnpj.Length != 14)
-                    return BadRequest("CNPJ deve conter 14 números.");
-
-                var _conta = await _db.Conta.FirstOrDefaultAsync(c => c.Agencia.Trim().Equals(contadto.Agencia.Trim()) && c.Numero.Trim().Equals(contadto.Numero.Trim())).ConfigureAwait(false);
-                if (_conta != null)
-                    return BadRequest("Conta existente.");
-
-                if (RetornaReceita.RetornaNome(contadto.Cnpj).Result == null)
-                    return BadRequest("CNPJ inválido.");
-
-                var conta_agencia_numero = "_" + contadto.Numero + contadto.Agencia;
-                var complemento_nome = RandomNumberGenerator.GetInt32(100000000, int.MaxValue);
-                var local_arquivo = Path.Combine("Armazenamento", conta_agencia_numero + complemento_nome + System.IO.Path.GetExtension(contadto.Arquivo.FileName));
-
-                var conta = _mapper.Map<Conta>(contadto);
-
-                //Campos não mapeados
-                conta.LocalArquivo = local_arquivo;
-                conta.DtInclusao = DateTime.Now;
-                conta.Id = null;
-
-                await Task.Run(() => _repository.AddAsync(conta)); //Adiciona o registro DTO convertido no modelo, no banco de dados.
-
-                await RetornaArquivo.SalvarArquivoDisco(conta_agencia_numero, local_arquivo, contadto);
-
-                var apagar_arquivos = Directory.GetFiles("Armazenamento", "conta_agencia_numero*");
-                foreach (var file in apagar_arquivos)
+                var cadastrada = await OperacaoTitular.ExecutarAsync(db, async () =>
                 {
-                    System.IO.File.Delete(file);
-                }
-                using (Stream fileStream = new FileStream(local_arquivo, FileMode.Create))
+                    var titularAtivo = await db.Usuario.AnyAsync(usuario =>
+                        usuario.PublicId == conta.TitularId && usuario.DtExclusao == null, cancellationToken);
+                    if (!titularAtivo)
+                        return false;
+
+                    db.Conta.Add(conta);
+                    await unitOfWork.SaveChangesAsync(cancellationToken);
+                    return true;
+                }, cancellationToken);
+
+                if (!cadastrada)
                 {
-                    await contadto.Arquivo.CopyToAsync(fileStream).ConfigureAwait(false);
+                    arquivos.Remover(novoArquivo);
+                    return Problem(statusCode: StatusCodes.Status404NotFound, detail: "Titular indisponível.");
                 }
-
-                _logger.LogInformation("Registro id: " + conta.Id + " adicionado!");
-
-                return Ok();
             }
-            catch (Exception ex)
+            else
             {
-                _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
+                conta.DtAlteracao = DateTime.UtcNow;
+                await unitOfWork.SaveChangesAsync(cancellationToken);
             }
         }
-
-        [HttpGet]
-        public async Task<IActionResult> Get()
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            try
-            {
-                _logger.LogInformation("Buscando registros...");
-
-                var contas = await Task.Run(() => _repository.GetAsync()).ConfigureAwait(false);
-
-                if (!contas.Any())
-                    return NotFound("Lista de contas é nula ou vazia.");
-
-                foreach (var conta in contas)
-                {
-                    var nome = RetornaReceita.RetornaNome(conta.Cnpj).Result;
-
-                    if (nome == "TooManyRequests")
-                        conta.NomeCompleto = "Número de requisições acima do limite permitido em ReceitaWS (HTTP 429).";
-                    else if (nome != null)
-                        conta.NomeCompleto = nome;
-                    else
-                        conta.NomeCompleto = "Ocorreu um erro na solicitação.";
-                }
-
-                var contasDTO = _mapper.Map<IEnumerable<ContaDTO>>(contas);
-
-                _logger.LogInformation("Registros retornados.");
-
-                return Ok(contasDTO); //Retorna solicitação com DTOs
-            }
-            catch (Exception ex)
-            {
-                _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
+            arquivos.Remover(novoArquivo);
+            return Problem(statusCode: StatusCodes.Status409Conflict, detail: "Conta existente.");
         }
-
-        [HttpGet("{Id}")]
-        public async Task<IActionResult> Get(int Id)
+        catch (DbUpdateConcurrencyException)
         {
-            try
-            {
-                _logger.LogInformation("Buscando registro...");
-
-                var _conta = await Task.Run(() => _repository.GetAsync(Id));
-
-                if (_conta == null)
-                    return NotFound("Conta inexistente.");
-
-                var nome = RetornaReceita.RetornaNome(_conta.Cnpj).Result;
-
-                if (nome == "TooManyRequests")
-                    _conta.NomeCompleto = "Número de requisições acima do limite permitido em ReceitaWS (HTTP 429).";
-                else if (nome != null)
-                    _conta.NomeCompleto = nome;
-                else
-                    _conta.NomeCompleto = "Ocorreu um erro na solicitação.";
-
-                var _contaDTO = _mapper.Map<ContaDTO>(_conta);
-
-                _logger.LogInformation("Registro id: " + Id + "retornado.");
-
-                return Ok(_contaDTO); //Retorna solicitação com DTOs
-            }
-            catch (Exception ex)
-            {
-                _logger.Log(LogLevel.Error, "Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
+            arquivos.Remover(novoArquivo);
+            throw;
         }
 
-        [HttpGet("Download/{nome}")]
-        public async Task<IActionResult> Download(string nome)
-        {
-            try
-            {
-                _logger.LogInformation("Buscando arquivo por nome: " + nome);
-
-                var arquivo_nome = nome;
-                var local_arquivo = Path.Combine(Directory.GetCurrentDirectory(), "Armazenamento");
-                var local_arquivo_completo = Path.Combine(local_arquivo, arquivo_nome);
-
-                if (!System.IO.File.Exists(local_arquivo_completo))
-                {
-                    return BadRequest("Arquivo informado inexistente");
-                }
-
-                var fileBytes = await RetornaArquivo.RecuperarArquivoDisco(local_arquivo_completo).ConfigureAwait(false);
-
-                _logger.LogInformation("Download do arquivo foi efetuado");
-
-                return File(fileBytes, "application/octet-stream", arquivo_nome);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
-        }
-
-        [HttpPut("{Id}")]
-        public async Task<IActionResult> Update(int Id, ContaDTO contadto)
-        {
-            try
-            {
-                _logger.LogInformation("Adicionando registro...");
-
-                if (contadto == null)
-                    return BadRequest("conta não pode ser nulo.");
-
-                if (!FormataString.SomenteNumeros(contadto.Cnpj))
-                    return BadRequest("CNPJ deve conter apenas números.");
-
-                if (contadto.Cnpj.Length != 14)
-                    return BadRequest("CNPJ deve conter 14 números.");
-
-                var situacao = await Task.Run(() => _baseRepository.GetSituacaoAsync(contadto.Id.Value)).ConfigureAwait(false);
-                if (!situacao)
-                    return BadRequest("Conta inativa e/ou excluída!");
-
-                if (RetornaReceita.RetornaNome(contadto.Cnpj).Result == null)
-                    return BadRequest("CNPJ inválido.");
-
-                var DtInclusao = await _baseRepository.GetDtInclusaoAsync(Id).ConfigureAwait(false);
-
-                var conta_agencia_numero = "_" + contadto.Numero + contadto.Agencia;
-                var complemento_nome = RandomNumberGenerator.GetInt32(100000000, int.MaxValue);
-                var local_arquivo = Path.Combine("Armazenamento", conta_agencia_numero + complemento_nome + System.IO.Path.GetExtension(contadto.Arquivo.FileName));
-
-                var _conta = _mapper.Map<Conta>(contadto);
-
-                //Campos não mapeados
-                _conta.DtInclusao = DtInclusao;
-                _conta.DtAlteracao = DateTime.Now;
-                _conta.LocalArquivo = local_arquivo;
-                _conta.Saldo = await Task.Run(() => _baseRepository.GetSaldoAsync(contadto.Id.Value)).ConfigureAwait(false);
-
-
-                //Adiciona o registro DTO convertido no modelo, no banco de dados.
-                await Task.Run(() => _repository.UpdateAsync(_conta)).ConfigureAwait(false);
-
-                //Salvar arqquivo em disco só depois de salvar registro no banco de dados.
-                RetornaArquivo.SalvarArquivoDisco(conta_agencia_numero, local_arquivo, contadto);
-
-                _logger.LogInformation("Registro id: " + _conta.Id + " alterado!");
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
-        }
-
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
-        {
-            try
-            {
-                _logger.LogInformation("Deletando registro id: " + id);
-
-                var conta = await _db.Conta.FindAsync(id).ConfigureAwait(false);
-
-                if (conta == null)
-                    return NotFound("Registro não encontrado.");
-
-                if (conta.Id.HasValue)
-                {
-                    var saldo = await _baseRepository.GetSaldoAsync(conta.Id.Value).ConfigureAwait(false);
-
-                    if (saldo != 0)
-                        return BadRequest("Não é possível excluir uma conta com saldo diferente de zero.");
-                }
-
-                if (conta.DtExclusao != null)
-                    return BadRequest("Não é possível excluir uma conta que já foi excluída.");
-
-                await _repository.DeleteAsync(id).ConfigureAwait(false); // Fix for CRR0029
-
-                _logger.LogInformation("Registro id: " + id + " excluído!");
-
-                return Ok();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError("Ocorreu um erro na requisição: " + ex.Message);
-                return NotFound(ex.Message);
-            }
-        }
-
-        #endregion CRUD       
-
+        if (!string.IsNullOrEmpty(anterior) && anterior == RetornaArquivo.Nome(anterior))
+            arquivos.Remover(anterior);
+        return Ok();
     }
 }

@@ -1,123 +1,161 @@
-﻿using Asp.Versioning;
+using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
-using DesafioBackendAPI.Application.Services.Token;
-using DesafioBackendAPI.Configure.Swagger;
-using DesafioBackendAPI.Domain.Model;
-using DesafioBackendAPI.Infrastructure;
-using DesafioBackendAPI.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
-using Swashbuckle.AspNetCore.SwaggerGen;
-using System.ComponentModel;
-using System.Reflection;
+using ModeloBackEndAPI.Application.Services;
+using ModeloBackEndAPI.Application.Services.Token;
+using ModeloBackEndAPI.Configure.Swagger;
+using ModeloBackEndAPI.Domain.Model;
+using ModeloBackEndAPI.Infrastructure;
+using ModeloBackEndAPI.Infrastructure.Repositories;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (string.IsNullOrWhiteSpace(jwtKey) || Encoding.UTF8.GetByteCount(jwtKey) < 32)
+    throw new InvalidOperationException("Configure Jwt:Key com pelo menos 32 bytes.");
 
-builder.Services.AddControllers();
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+var issuer = builder.Configuration["Jwt:Issuer"] ?? "ModeloBackEndAPI";
+var audience = builder.Configuration["Jwt:Audience"] ?? "ModeloBackEndAPI.Clients";
 
+builder.Services.AddControllers().AddJsonOptions(options =>
+    options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddEndpointsApiExplorer();
-
 builder.Services.AddApiVersioning(options =>
 {
     options.ReportApiVersions = true;
     options.ApiVersionReader = new UrlSegmentApiVersionReader();
-})
-.AddMvc()
-.AddApiExplorer(options =>
+}).AddMvc().AddApiExplorer(options =>
 {
     options.GroupNameFormat = "'v'VVV";
     options.SubstituteApiVersionInUrl = true;
 });
 
-builder.Services.AddAutoMapper(AppDomain.CurrentDomain.GetAssemblies());
-builder.Services.AddControllersWithViews();
-
-
-builder.Services.AddSwaggerGen(options =>
+if (builder.Environment.IsDevelopment())
 {
-    options.OperationFilter<SwaggerDefaultValues>();
-    options.CustomSchemaIds(x => x.GetCustomAttribute<DisplayNameAttribute>(false)?.DisplayName ?? x.Name);
-});
-builder.Services.AddTransient<IConfigureOptions<SwaggerGenOptions>, ConfigureSwaggerGenOptions>();
-builder.Services.AddSwaggerJWT();
-
-
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy(name: "MyPolicy",
-        policy =>
-        {
-            policy.WithOrigins("http://localhost:8080")
-            .AllowAnyHeader()
-            .AllowAnyMethod();
-        });
-});
-
-builder.Services.AddDbContext<Contexto>(opt => opt.UseInMemoryDatabase("desafiobackend"));
-builder.Services.AddScoped<IContaRepository, ContaRepository>();
-builder.Services.AddScoped<ITransacaoRepository, TransacaoRepository>();
-builder.Services.AddScoped<IExtratroRepository, ExtratoRepository>();
-builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
-builder.Services.AddScoped<IBaseRepository, BaseRepository>();
-builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
-builder.Services.AddScoped<ITokenService, TokenService>();
-
-
-
-builder.Services.AddControllers().AddJsonOptions(options =>
-    options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-
-builder.Services.AddHttpContextAccessor();
-
-
-builder.Services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    builder.Services.AddOpenApi("v1", options => options.ConfigurarDocumento("v1", "1.0"));
+    builder.Services.AddOpenApi("v2", options => options.ConfigurarDocumento("v2", "2.0"));
 }
-).AddJwtBearer(options =>
+
+var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
+if (origins.Length > 0)
 {
+    builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
+}
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException("Configure ConnectionStrings:DefaultConnection para o PostgreSQL.");
+
+builder.Services.AddDbContext<Contexto>(options =>
+{
+    if (string.IsNullOrWhiteSpace(connectionString))
+        options.UseInMemoryDatabase("desafiobackend");
+    else
+        options.UseNpgsql(connectionString);
+});
+builder.Services.AddScoped<IExtratroRepository, ExtratoRepository>();
+builder.Services.AddScoped<IPasswordHasher<Usuario>, PasswordHasher<Usuario>>();
+builder.Services.AddScoped<IUnitOfWork>(services => services.GetRequiredService<Contexto>());
+builder.Services.AddScoped<UsuarioService>();
+builder.Services.AddScoped<ITokenService>(_ => new TokenService(signingKey, issuer, audience));
+builder.Services.AddHttpClient<RetornaReceita>(client =>
+{
+    client.BaseAddress = new Uri("https://www.receitaws.com.br/v1/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+}).RemoveAllLoggers();
+builder.Services.AddSingleton<RetornaArquivo>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+{
+    options.MapInboundClaims = false;
     options.TokenValidationParameters = new TokenValidationParameters
     {
-        ValidateIssuer = false,
-        ValidateAudience = false,
+        ValidateIssuer = true,
+        ValidIssuer = issuer,
+        ValidateAudience = true,
+        ValidAudience = audience,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"])),
+        IssuerSigningKey = signingKey,
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
         ClockSkew = TimeSpan.Zero
     };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal;
+            if (!Guid.TryParse(principal?.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var subject)
+                || !Guid.TryParse(principal?.FindFirst(TokenService.SessionClaim)?.Value, out var session)
+                || subject == Guid.Empty || session == Guid.Empty)
+            {
+                context.Fail("Token inválido.");
+                return;
+            }
+
+            var db = context.HttpContext.RequestServices.GetRequiredService<Contexto>();
+            var exists = await db.Usuario.AnyAsync(user => user.PublicId == subject
+                && user.SessionId == session && user.DtExclusao == null, context.HttpContext.RequestAborted);
+            if (!exists)
+                context.Fail("Sessão inválida.");
+        }
+    };
+});
+builder.Services.AddAuthorizationBuilder().SetFallbackPolicy(
+    new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("credenciais", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1)
+        }));
+    options.AddPolicy("arquivos", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1)
+        }));
 });
 
-
 var app = builder.Build();
-//Adicionar novos registros para as tabelas.
-//using (var scope = app.Services.CreateScope())
-//{
-//    var dbContext = scope.ServiceProvider.GetRequiredService<Contexto>();
-//    DataSeeder.SeedData(scope.ServiceProvider);
-//}
-
-var versionDescriptionProvider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
-if (app.Environment.IsDevelopment() || app.Environment.IsProduction())
+app.UseExceptionHandler();
+app.UseHttpsRedirection();
+if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
+    app.MapOpenApi("/swagger/{documentName}/swagger.json").AllowAnonymous();
     app.UseSwaggerUI(options =>
     {
-        foreach (var description in versionDescriptionProvider.ApiVersionDescriptions)
-        {
-            options.SwaggerEndpoint($"/swagger/{description.GroupName}/swagger.json",
-                $"Desafio Back-End APi - {description.GroupName.ToUpper()}");
-        }
+        var versions = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
+        foreach (var version in versions.ApiVersionDescriptions)
+            options.SwaggerEndpoint($"/swagger/{version.GroupName}/swagger.json", $"ModeloBackEndAPI - {version.GroupName}");
     });
 }
 
-app.UseHttpsRedirection();
 app.UseRouting();
+if (origins.Length > 0)
+    app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.Run();
+
+public partial class Program { }

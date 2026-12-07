@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditoria do ModeloBackEndAPI</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}
+body{max-width:75rem;margin:3rem auto;padding:0 1.25rem}
+h1,h2{line-height:1.2} h2{margin-top:2rem}
+.table{overflow-x:auto} table{border-collapse:collapse;width:100%;min-width:58rem}
+th,td{border:1px solid #8b909c;padding:.65rem;text-align:left;vertical-align:top}
+th{background:rgba(100,115,145,.16)} code{font-size:.94em}
+@media print{body{margin:0}.table{overflow:visible}table{min-width:0;font-size:9pt}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Auditoria do ModeloBackEndAPI</h1><p>Relatório de 4 de dezembro de 2026. As evidências registram o estado da API antes das correções.</p></header>
+<section>
+<h2>1. Diagnóstico rápido</h2>
+<p>A API permitia alterar a senha de outro usuário sem autenticação, expunha dados de contas e extratos e usava uma chave JWT versionada na configuração padrão. A criação de transações tentava abrir uma transação de banco com o provedor InMemory, que rejeita a operação por padrão.</p>
+<p>Escopo auditado: pipeline ASP.NET Core, seis controllers v1/v2, JWT, Swagger, serviços de senha, arquivos e ReceitaWS, DTOs, AutoMapper, entidades, contexto, repositórios e migrações. O projeto declarava .NET 9, EF Core 9.0.4 e MySql.EntityFrameworkCore 9.0.3. O provedor selecionado no <code>Program.cs</code> era InMemory. O fallback MySQL dependia de um contexto sem provedor e de uma string de conexão.</p>
+</section>
+<section>
+<h2>2. Achados</h2>
+<div class="table"><table>
+<thead><tr><th scope="col">Severidade</th><th scope="col">Confiança</th><th scope="col">Camada</th><th scope="col">Arquivo e método</th><th scope="col">Evidência</th><th scope="col">Impacto</th><th scope="col">Recomendação</th></tr></thead>
+<tbody>
+<tr><td>Alta</td><td>Alta, confirmado</td><td>Autorização</td><td>Usuário v1, Update, linha 147</td><td>O PUT anônimo localizava o usuário pelo e-mail recebido e persistia um novo hash.</td><td>Tomada de conta de um usuário existente.</td><td>Exigir identidade, autorização sobre o alvo e senha atual ou recuperação separada.</td></tr>
+<tr><td>Alta</td><td>Alta, configuração padrão</td><td>JWT</td><td>appsettings.json, linha 15. Program.cs, linha 90.</td><td>Chave simétrica versionada e validações de emissor e audiência desativadas.</td><td>A configuração efetiva determina quais instalações usavam a chave comprometida.</td><td>Remover e rotacionar a chave. Configurar emissor e audiência na emissão e na validação.</td></tr>
+<tr><td>Alta</td><td>Alta, confirmado</td><td>Autorização por recurso</td><td>ExtratroController, linha 42. Conta v1, linha 107. Conta v2, linha 80. Usuário v2, linha 71.</td><td>Leituras e alterações v1 anônimas e exclusões v2 sem verificação de acesso ao objeto.</td><td>Exposição ou alteração indevida de dados pessoais, financeiros e anexos.</td><td>Proteger por padrão e verificar a permissão de cada identidade sobre o recurso.</td></tr>
+<tr><td>Alta</td><td>Alta, confirmado</td><td>Arquivos</td><td>Conta v1, Add e Update, linhas 68 e 250. RetornaArquivo, linha 16.</td><td>Agência e número do cliente integravam o caminho de escrita sem validação do destino.</td><td>Gravação fora da pasta pretendida, conforme o destino resolvido e as permissões do processo.</td><td>Gerar nomes no servidor, validar uploads e autorizar downloads pela conta.</td></tr>
+<tr><td>Alta</td><td>Alta, configuração padrão</td><td>Integridade</td><td>TransacaoController, linha 45. UnitOfWork, linha 25.</td><td>A ação abria transação InMemory antes do try. O fluxo relacional carecia de autorização sobre a origem.</td><td>Criação de transações bloqueada com InMemory. Ativar MySQL alcançaria o fluxo de movimentação sem autorização.</td><td>Proteger a conta de origem e validar atomicidade com o provedor real.</td></tr>
+<tr><td>Alta</td><td>Alta, URL confirmada</td><td>Credenciais</td><td>Usuário v1, linhas 99, 147 e 214. Usuário v2, linha 96.</td><td>Senhas vinham pela query string. O hash era uma rodada de HMAC-SHA256 com chave armazenada junto ao hash.</td><td>Exposição potencial em logs de URL e tentativa offline de senhas com custo reduzido após exposição dos dados.</td><td>Receber credenciais no corpo e migrar hashes para PasswordHasher.</td></tr>
+<tr><td>Média</td><td>Alta, confirmado</td><td>Campos graváveis</td><td>MappingDTO, linha 17. Conta v1, linha 72. Usuário v1, linha 163.</td><td>Mapeamento reverso copiava campos de saldo e ciclo de vida graváveis apenas pelo servidor.</td><td>Cliente podia alterar saldo inicial ou metadados de exclusão.</td><td>Usar DTOs de entrada com campos permitidos e preservar os campos de saída necessários.</td></tr>
+<tr><td>Média</td><td>Alta, confirmado</td><td>Disponibilidade</td><td>Conta v1, linha 45. RetornaArquivo, linhas 16 e 34.</td><td>Limite de corpo desativado na ação de cadastro, gravação duplicada após persistência e download integral em memória.</td><td>Pressão de disco e memória, I/O duplicado e referências a arquivos ausentes após falha.</td><td>Limitar uploads, gravar uma vez, transmitir o download e coordenar mudanças no banco e no disco.</td></tr>
+<tr><td>Média</td><td>Alta, caminho confirmado</td><td>Performance</td><td>Conta v1, linha 107. RetornaReceita, linha 19.</td><td>Uma chamada HTTP sequencial por conta, com bloqueio por .Result e novo HttpClient por chamada. Sem propagação de cancelamento.</td><td>Latência cumulativa, threads ocupadas enquanto esperam e consumo da cota da ReceitaWS.</td><td>Reutilizar HttpClient, aguardar com await, propagar cancelamento e limitar o volume.</td></tr>
+<tr><td>Média</td><td>Alta, confirmado</td><td>Erros e logs</td><td>Conta v1, linha 211. Program.cs, linha 124.</td><td>Mensagens de exceção devolvidas ao cliente em 400 e 404, sem tratador global registrado.</td><td>Possível exposição de detalhes internos e classificação incorreta de falhas.</td><td>Centralizar falhas com ProblemDetails e registrar mensagens estruturadas com redação de dados sensíveis.</td></tr>
+<tr><td>Média</td><td>Média, depende do ambiente</td><td>Abuso e concorrência</td><td>Program.cs, linha 83. TransacaoRepository, linha 54.</td><td>Sem rate limiting no pipeline local. O fluxo relacional lia, calculava e sobrescrevia saldo sem controle de concorrência visível.</td><td>Pressão em login e uploads, conforme o proxy. Possíveis atualizações perdidas, conforme o isolamento do banco.</td><td>Confirmar limites externos e validar uma estratégia de concorrência no MySQL.</td></tr>
+</tbody></table></div>
+</section>
+<section>
+<h2>3. Correções sugeridas</h2>
+<ol><li>Proteger por padrão, autorizar por recurso e exigir a senha atual para mudança de senha. Clientes anônimos passarão a receber 401 ou 403.</li><li>Rotacionar a chave e retirar senhas da URL. A rotação invalida tokens anteriores e o corpo JSON exige atualização de clientes. Migrar hashes após login válido preserva senhas existentes.</li><li>Restringir campos graváveis, dar nomes físicos aos uploads no servidor e tratar falhas entre banco e disco. Habilitar movimentação com autorização de origem, atomicidade e teste concorrente.</li></ol>
+</section>
+<section>
+<h2>4. SQL e impacto</h2>
+<ul>
+<li>InMemory não gera SQL. Contas, usuários e transações materializavam entidades rastreadas sem paginação. O extrato limitava o período, mas o volume de registros dentro dele permanecia aberto. Projeções, ausência de rastreamento em leituras e paginação podem reduzir trabalho, mas ganhos exigem medição.</li>
+<li>O padrão por item confirmado era de HTTP, no enriquecimento da lista de contas. O laço do extrato formata dados carregados. O fluxo analisado não apresentou SQL bruto, múltiplos Includes, lazy loading configurado, operações em lote equivalentes ou DbContext capturado por singleton.</li>
+<li>O pipeline executava autenticação antes da autorização. Bearer via cabeçalho dispensava antiforgery no fluxo atual. CORS estava registrado sem aplicação no pipeline e o Swagger ficava habilitado em produção.</li>
+<li>Consultas compiladas, HybridCache e LoggerMessage dependem de medições. Cache também depende de expiração e escopo de dados.</li>
+</ul>
+</section>
+<section>
+<h2>5. Limitações e próximos passos</h2>
+<p>O único teste existente passou com o binário já compilado e cobria o filtro de transações de entrada e saída no extrato. A auditoria original foi estática. A API publicada, o proxy, a configuração efetiva de segredos, o MySQL e a telemetria ficaram sem verificação.</p>
+<p>Priorizar testes com identidades e contas distintas, teste de atomicidade e concorrência no MySQL, revisão de proxy, segredos e logs, e medição da ReceitaWS, disco e memória. Com MySQL ativo, obter SQL e plano de execução antes de alterar índices. A migração para .NET 10 fica após as correções.</p>
+<p><a href="https://learn.microsoft.com/en-us/ef/core/testing/testing-without-the-database#transactions">Transações no EF Core InMemory</a> · <a href="https://learn.microsoft.com/en-us/lifecycle/products/microsoft-net-and-net-core">Ciclo de vida do .NET</a></p>
+</section>
+</main>
+</body>
+</html>

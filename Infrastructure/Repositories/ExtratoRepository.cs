@@ -1,28 +1,19 @@
-﻿using DesafioBackendAPI.Domain.Model;
 using Microsoft.EntityFrameworkCore;
+using ModeloBackEndAPI.Domain.Model;
 
-namespace DesafioBackendAPI.Infrastructure.Repositories
+namespace ModeloBackEndAPI.Infrastructure.Repositories;
+
+public sealed class ExtratoRepository(Contexto db) : IExtratroRepository
 {
-    public class ExtratoRepository : IExtratroRepository
+    public async Task<IEnumerable<Transacao>> GetExtratoAsync(int id, int periodo,
+        CancellationToken cancellationToken = default, int offset = 0, int limite = 50)
     {
-        private readonly Contexto _db;
-
-        public ExtratoRepository(Contexto db)
-        {
-            _db = db ?? throw new ArgumentNullException(nameof(db));
-        }
-
-        #region EXTRATO
-
-        public async Task<IEnumerable<Transacao>> GetExtratoAsync(int id, int periodo)
-        {
-
-            var extrato = await _db.Transacao.Where(w => w.ContaId == id && w.DtInclusao >= DateTime.Now.AddDays(-periodo) || w.ContaId_Destino == id).OrderByDescending(d => d.DtInclusao).ToListAsync().ConfigureAwait(false);
-
-            return extrato ?? Enumerable.Empty<Transacao>();
-        }
-
-        #endregion
-
+        var dataLimite = DateTime.UtcNow.AddDays(-periodo);
+        return await db.Transacao.AsNoTracking()
+            .Where(item => (item.ContaId == id || item.ContaId_Destino == id)
+                && item.DtInclusao >= dataLimite && item.DtExclusao == null)
+            .OrderByDescending(item => item.DtInclusao).ThenByDescending(item => item.Id)
+            .Skip(offset).Take(limite)
+            .ToListAsync(cancellationToken);
     }
 }

@@ -1,11 +1,11 @@
-﻿using System.Data;
+namespace ModeloBackEndAPI.Domain.Model;
 
-namespace DesafioBackendAPI.Domain.Model
+/// <summary>Persiste as alterações da operação no contexto compartilhado.</summary>
+public interface IUnitOfWork
 {
-    public interface IUnitOfWork
-    {
-        Task SaveChangesAsync();
+    /// <summary>Persiste as alterações de um fluxo síncrono.</summary>
+    int SaveChanges();
 
-        IDbTransaction BeginTransaction();
-    }
+    /// <summary>Persiste as alterações de um fluxo assíncrono.</summary>
+    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }
