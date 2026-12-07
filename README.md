@@ -1,25 +1,18 @@
-# Modelo API Backend .Net 9.0 - 2025
+# Modelo API Backend com .NET 9
 
-### AUTOR
-<ins>WEIDERSON MENDES QUEIROZ - ANALISTA DESENVOLVEDOR .NET</ins>
-
-+ LINKDIN
-www.linkedin.com/in/weiderson
-
-+ EMAIL
-weidersn@protonmail.com
+API REST para gerenciar contas, registrar movimentações e consultar extratos. Esta versão usa ASP.NET Core, .NET 9 e MySQL.
 
 ### RECURSOS
 + AutoMapper
 + DTOs
 + Repository
-+ UnitOfWork
++ Unit of Work nas transações
 + Autenticação e Autorização (JWT)
 + Versionamento
 
 ### VERSÕES
 + .NET 9.0
-+ ENTITY FRAMEWORK CORE 9.04
++ Entity Framework Core 9.0.4
 + MYSQL Server version 8.0.42
 + Visual Studio 2022
 
@@ -50,7 +43,7 @@ Não coloque senhas reais no README nem faça commit delas no repositório.
 + Será possível adicionar TRANSAÇÕES caso a conta não esteja excluída LOGICA/FISICAMENTE.
 + Será possível adicionar TRANSAÇÕES caso a conta não esteja INATIVA/EXCLUÍDA.
 + A transação entre contas é informada tanto na busca da conta de ORIGEM quanto na de DESTINO.
-+ Caso ocorra algum erro durante o cadastro da TRANSAÇÃO, o processo é desfeito através de Transaction sem salvar lixo no banco. 
++ O `IUnitOfWork` coordena a gravação das movimentações. Se ocorrer uma falha durante a operação, a transação é desfeita.
 
 ### EXTRATO
 + A listagem de EXTRATO contém o SALDO na primeira linha e todas as TRANSAÇÕES, incluindo quando uma conta efetua e também recebe uma TRANFERÊNCIA entre CONTAS. 
@@ -73,6 +66,12 @@ Os demais endpoints não estão marcados com `[Authorize]` atualmente. Com o ban
 + Os endpoints da versão v1 não exige autenticação/autorização (Incluindo os métodos de exclusão lógica.).
 + Na versão v2, somente os dois métodos de exclusão física listados acima exigem autenticação/autorização.
 
+### Testes
+
+```powershell
+dotnet test tests/ModeloBackEndAPI.Tests/ModeloBackEndAPI.Tests.csproj
+```
+
 ### LINKS EXTERNOS
 + MYSQL
 https://dev.mysql.com/downloads/installer/
@@ -83,3 +82,10 @@ https://receitaws.com.br/v1/cnpj/{cnpj}
 
 + VISUAL STUDIO
 https://visualstudio.microsoft.com/pt-br/downloads/
+
+## Autor
+
+**Weiderson Mendes Queiroz - Analista Desenvolvedor .NET**
+
+- [LinkedIn](https://www.linkedin.com/in/weiderson)
+- [E-mail](mailto:weidersn@protonmail.com)
