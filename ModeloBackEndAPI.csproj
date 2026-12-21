@@ -8,9 +8,6 @@
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 	</PropertyGroup>
 	<ItemGroup>
-	  <Compile Remove="Application\Enums\Tipo.cs" />
-	  <Compile Remove="Application\Services\IServiceCollection.cs" />
-	  <Compile Remove="Controllers\v2\ClientesController.cs" />
 	  <Compile Remove="tests\**\*.cs" />
 	  <Content Remove="tests\**\*" />
 	  <EmbeddedResource Remove="tests\**\*" />
@@ -20,6 +17,7 @@
 		<PackageReference Include="Asp.Versioning.Mvc" Version="8.1.0" />
 		<PackageReference Include="Asp.Versioning.Mvc.ApiExplorer" Version="8.1.0" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
+		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 		<PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
 		<PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.15" />

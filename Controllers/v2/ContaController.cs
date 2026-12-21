@@ -8,11 +8,17 @@ using System.ComponentModel.DataAnnotations;
 
 namespace ModeloBackEndAPI.Controllers.v2;
 
+/// <summary>
+/// Endpoints da versão 2 para consulta e exclusão física de contas bancárias.
+/// </summary>
 [ApiController]
 [Route("api/v{version:apiVersion}/Conta")]
 [ApiVersion("2.0")]
 public sealed class ContaController(Contexto db, IUnitOfWork unitOfWork, RetornaArquivo arquivos) : ControllerBase
 {
+    /// <summary>
+    /// Obtém os detalhes de uma conta específica do titular autenticado.
+    /// </summary>
     [HttpGet("{id}")]
     public async Task<IActionResult> Get(
         [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,
@@ -24,6 +30,9 @@ public sealed class ContaController(Contexto db, IUnitOfWork unitOfWork, Retorna
             : Ok(contas[0]);
     }
 
+    /// <summary>
+    /// Exclui permanentemente uma conta com saldo zerado e remove seu anexo.
+    /// </summary>
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(
         [Range(1, int.MaxValue, ErrorMessage = "O ID da conta deve ser maior que zero.")] int id,

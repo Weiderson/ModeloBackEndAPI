@@ -1,11 +1,17 @@
+using ModeloBackEndAPI.Application.ViewModel;
 using System.Net;
 using System.Net.Http.Json;
-using ModeloBackEndAPI.Application.ViewModel;
 
 namespace ModeloBackEndAPI.Application.Services;
 
+/// <summary>
+/// Cliente HTTP para consulta cadastral de CNPJ na ReceitaWS.
+/// </summary>
 public sealed class RetornaReceita(HttpClient client)
 {
+    /// <summary>
+    /// Consulta os dados públicos de um CNPJ na ReceitaWS.
+    /// </summary>
     public async Task<ReceitaCnpjVM?> BuscarAsync(string cnpj, CancellationToken cancellationToken)
     {
         using var response = await client.GetAsync($"cnpj/{Uri.EscapeDataString(cnpj)}", cancellationToken);
