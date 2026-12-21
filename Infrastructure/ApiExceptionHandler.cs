@@ -5,8 +5,12 @@ using Npgsql;
 
 namespace ModeloBackEndAPI.Infrastructure;
 
+/// <summary>
+/// Manipulador global de exceções que converte conflitos de concorrência e erros internos em <see cref="ProblemDetails"/>.
+/// </summary>
 public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger<ApiExceptionHandler> logger) : IExceptionHandler
 {
+    /// <inheritdoc />
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
         var erroBanco = exception is DbUpdateException atualizacao ? atualizacao.InnerException : exception;
@@ -17,6 +21,7 @@ public sealed class ApiExceptionHandler(IProblemDetailsService problems, ILogger
         var status = conflito ? StatusCodes.Status409Conflict : StatusCodes.Status500InternalServerError;
         if (!conflito)
             logger.LogError("Falha na API. Tipo {TipoErro}. Solicitação {TraceId}.", exception.GetType().Name, context.TraceIdentifier);
+
         context.Response.StatusCode = status;
         var details = new ProblemDetails
         {

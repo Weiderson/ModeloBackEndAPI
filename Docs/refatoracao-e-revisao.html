@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relatório de Refatoração e Revisão — ModeloBackEndAPI</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.55 system-ui,sans-serif}
+body{max-width:75rem;margin:3rem auto;padding:0 1.25rem}
+h1,h2{line-height:1.2} h2{margin-top:2rem}
+.resumo{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.75rem;margin:1.25rem 0}
+.card{border:1px solid #8b909c;border-radius:.4rem;padding:.75rem 1rem;background:rgba(100,115,145,.08)}
+.card strong{display:block;font-size:1.35rem;line-height:1.2}
+.card span{font-size:.9rem;opacity:.85}
+.table{overflow-x:auto} table{border-collapse:collapse;width:100%;min-width:52rem}
+th,td{border:1px solid #8b909c;padding:.65rem;text-align:left;vertical-align:top}
+th{background:rgba(100,115,145,.16)} code{font-size:.92em}
+.badge{display:inline-block;padding:.1rem .45rem;border-radius:.25rem;font-size:.82rem;font-weight:600;border:1px solid #8b909c}
+@media print{body{margin:0}.table{overflow:visible}table{min-width:0;font-size:9pt}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Relatório de Refatoração e Revisão — ModeloBackEndAPI</h1>
+  <p>Relatório de 21 de dezembro de 2026. Documenta as refatorações C#/.NET 10 (<code>csharp-pro</code>), a revisão multi-eixo (<code>code-review-and-quality</code>), a correção de vulnerabilidade em dependências, a limpeza de código morto e a expansão da suíte de testes.</p>
+</header>
+
+<section>
+  <h2>1. Resumo executivo</h2>
+  <div class="resumo">
+    <div class="card"><strong>58 / 58</strong><span>Testes aprovados (0 falhas, 0 ignorados)</span></div>
+    <div class="card"><strong>+32</strong><span>Novos casos de teste unitário</span></div>
+    <div class="card"><strong>0</strong><span>Pacotes NuGet vulneráveis (<code>NU1903</code> resolvido)</span></div>
+    <div class="card"><strong>4</strong><span>Arquivos de código morto removidos</span></div>
+  </div>
+  <p>A refatoração manteve 100% de compatibilidade com os contratos HTTP existentes (v1 e v2), com o schema do Entity Framework Core (<code>HasPendingModelChanges() == false</code>) e com todos os testes de segurança e integração em PostgreSQL.</p>
+</section>
+
+<section>
+  <h2>2. Refatorações aplicadas (<code>csharp-pro</code>)</h2>
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Área</th>
+          <th scope="col">Arquivo(s)</th>
+          <th scope="col">Alteração realizada</th>
+          <th scope="col">Benefício</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Serviço de transações</td>
+          <td><code>Application/Services/TransacaoService.cs</code><br><code>Controllers/v1/TransacaoController.cs</code></td>
+          <td>Extraídas as regras de movimentação, controle de idempotência, constantes monetárias (<code>ValorMaximo</code>), validação de chave via <code>SearchValues&lt;char&gt;</code> e listagem <code>AsNoTracking()</code>.</td>
+          <td>Controller v1 enxuto e focado em HTTP; validação sem alocação e lógica reutilizável e testável.</td>
+        </tr>
+        <tr>
+          <td>Serviço de contas</td>
+          <td><code>Application/Services/ContaService.cs</code><br><code>Controllers/v1/ContaController.cs</code></td>
+          <td>Extraídos cadastro, atualização (ReceitaWS + upload atômico + limpeza de anexo anterior) e exclusão lógica para serviço dedicado.</td>
+          <td>Separação de responsabilidades (SRP) e facilidade para testes unitários isolados.</td>
+        </tr>
+        <tr>
+          <td>Resultado padronizado</td>
+          <td><code>Application/Services/ResultadoOperacao.cs</code></td>
+          <td>Criado <code>readonly record struct ResultadoOperacao</code> com conversão direta para <code>IActionResult</code> / <code>ProblemDetails</code>.</td>
+          <td>Eliminação de código repetitivo nos controllers sem alocações em heap.</td>
+        </tr>
+        <tr>
+          <td>Bootstrap e DI</td>
+          <td><code>Configure/ServiceCollectionExtensions.cs</code><br><code>Program.cs</code></td>
+          <td>Configurações de versionamento/OpenAPI, persistência/serviços, autenticação JWT e rate limiting movidas para métodos de extensão dedicados; <code>ITokenService</code> registrado como singleton.</td>
+          <td><code>Program.cs</code> reduzido e organizado por responsabilidade.</td>
+        </tr>
+        <tr>
+          <td>Extrato</td>
+          <td><code>Controllers/v1/ExtratroController.cs</code></td>
+          <td>Consolidada a consulta e validação de conta ativa em <code>ObterContaAtivaAsync</code> com <code>AsNoTracking()</code>.</td>
+          <td>Remoção de duplicação entre <code>GetSaldo</code> e <code>GetExtrato</code>.</td>
+        </tr>
+        <tr>
+          <td>Arquivos e validação</td>
+          <td><code>Application/Services/RetornaArquivo.cs</code></td>
+          <td>Substituída a alocação repetida de <code>Path.GetInvalidFileNameChars()</code> e a condição duplicada em <code>NomeValido</code> por <code>SearchValues&lt;char&gt;</code> estático e assinaturas <code>ReadOnlySpan&lt;byte&gt;</code> para PNG/JPEG.</td>
+          <td>Validação vetorizada sem alocações por chamada e código mais limpo.</td>
+        </tr>
+        <tr>
+          <td>Emissão de JWT</td>
+          <td><code>Application/Services/Token/TokenService.cs</code></td>
+          <td>Migrado de <code>JwtSecurityTokenHandler</code> para <code>JsonWebTokenHandler</code> com cache de <code>SigningCredentials</code>.</td>
+          <td>Geração de tokens mais rápida e com menor pressão no GC.</td>
+        </tr>
+        <tr>
+          <td>Consultas de conta</td>
+          <td><code>Application/Services/LeituraConta.cs</code></td>
+          <td>Projeção promovida a <code>Expression</code> estática reutilizável e leitura configurada com <code>AsNoTracking()</code>.</td>
+          <td>Menor overhead de rastreamento em listagens e consultas.</td>
+        </tr>
+        <tr>
+          <td>Infraestrutura e DTOs</td>
+          <td><code>Infrastructure/Contexto.cs</code><br><code>Application/DTOs/*.cs</code><br><code>Domain/Model/*.cs</code></td>
+          <td>Corrigido typo <code>configuratation</code> → <code>configuration</code> e removido campo não utilizado em <code>Contexto</code>; removidos atributos EF Core (<code>[Precision]</code>) dos DTOs; completada documentação XML.</td>
+          <td>Desacoplamento da camada de aplicação e eliminação dos avisos <code>CS1591</code> no código da aplicação.</td>
+        </tr>
+        <tr>
+          <td>Padrão de código</td>
+          <td><code>.editorconfig</code></td>
+          <td>Adicionada configuração de estilo para C#/.NET 10 (file-scoped namespaces, pattern matching, <code>using</code> simplificado).</td>
+          <td>Padronização automática no editor e no build.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>3. Correções da revisão de qualidade (<code>code-review-and-quality</code>)</h2>
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Eixo</th>
+          <th scope="col">Item</th>
+          <th scope="col">Ação executada</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Segurança</td>
+          <td>Aviso <code>NU1903</code> (High) em <code>Microsoft.Bcl.Cryptography</code> <code>10.0.2</code> (<code>GHSA-jhxf-6qff-p2jg</code>)</td>
+          <td>Atualizada a referência para <code>Microsoft.Bcl.Cryptography</code> <code>10.0.16</code> em <code>ModeloBackEndAPI.csproj</code>.</td>
+          <td><span class="badge">Corrigido</span></td>
+        </tr>
+        <tr>
+          <td>Corretude / Confiabilidade</td>
+          <td>Possível arquivo órfão em disco em falhas não previstas ao gravar conta</td>
+          <td>Ampliado o bloco <code>catch</code> em <code>ContaService.GravarAsync</code> para remover o anexo recém-gravado em qualquer exceção antes de relançar.</td>
+          <td><span class="badge">Corrigido</span></td>
+        </tr>
+        <tr>
+          <td>Higiene de código morto</td>
+          <td>Arquivos sem uso e entradas obsoletas no <code>.csproj</code></td>
+          <td>Removidos <code>CustomSwaggerSchemaIdAttribute.cs</code>, <code>Tipo.cs</code>, <code>FormataString.cs</code>, <code>DataSeeder.cs</code> e 3 entradas <code>&lt;Compile Remove&gt;</code> obsoletas em <code>ModeloBackEndAPI.csproj</code>.</td>
+          <td><span class="badge">Limpo</span></td>
+        </tr>
+        <tr>
+          <td>Consistência Git</td>
+          <td>Conflito de quebra de linha LF/CRLF no Windows</td>
+          <td>Removida a diretiva <code>end_of_line = lf</code> do <code>.editorconfig</code> para respeitar <code>.gitattributes</code> (<code>* text=auto</code>).</td>
+          <td><span class="badge">Ajustado</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>4. Novos testes unitários e validação PostgreSQL</h2>
+  <ul>
+    <li><strong><code>tests/ModeloBackEndAPI.Tests/TransacaoServiceTests.cs</code></strong>: validação de limites e casas decimais (<code>ValorValido</code>), validação de <code>Idempotency-Key</code> (<code>ChaveIdempotenciaValida</code>), cenários de conta inexistente/inativa/provedor não relacional em <code>ProcessarAsync</code> e paginação/ordenação/exclusão lógica em <code>ListarAsync</code>.</li>
+    <li><strong><code>tests/ModeloBackEndAPI.Tests/ContaServiceTests.cs</code></strong>: validação de magic bytes PNG/JPEG, conflito de agência/número (<code>409</code>), falhas da ReceitaWS (<code>503</code> e <code>400</code>), limpeza de arquivo quando titular não existe (<code>404</code>), criação completa, atualização com substituição de anexo, bloqueio em conta inativa e exclusão lógica com validação de saldo zerado.</li>
+    <li><strong><code>tests/ModeloBackEndAPI.Tests/RetornaArquivoETokenTests.cs</code></strong>: detecção de assinaturas de arquivo, normalização de nomes, bloqueio de <em>path traversal</em> e verificação das claims/assinatura dos JWTs emitidos por <code>TokenService</code>.</li>
+    <li><strong>Testes de integração PostgreSQL (Docker via <code>Iniciar-PostgreSql.ps1 -BancosDeTeste</code>)</strong>: executados e aprovados os 4 testes de banco real — idempotência concorrente, concorrência otimista em transferências, exclusão lógica preservando lançamentos compartilhados e migração de dados legados.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>5. Verificação final</h2>
+  <div class="table">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Verificação</th>
+          <th scope="col">Antes</th>
+          <th scope="col">Depois</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>dotnet test ModeloBackEndAPI.sln</code> (sem PostgreSQL)</td>
+          <td>22 aprovados, 0 falhas, 4 ignorados</td>
+          <td>54 aprovados, 0 falhas, 4 ignorados</td>
+        </tr>
+        <tr>
+          <td><code>dotnet test ModeloBackEndAPI.sln</code> (com PostgreSQL)</td>
+          <td>—</td>
+          <td><strong>58 aprovados, 0 falhas, 0 ignorados</strong></td>
+        </tr>
+        <tr>
+          <td><code>dotnet list package --include-transitive --vulnerable</code></td>
+          <td>1 pacote High (<code>Microsoft.Bcl.Cryptography 10.0.2</code>)</td>
+          <td><strong>0 pacotes vulneráveis</strong></td>
+        </tr>
+        <tr>
+          <td>Avisos <code>CS1591</code> no código da aplicação</td>
+          <td>Dezenas em DTOs, serviços, controllers e infraestrutura</td>
+          <td><strong>0</strong> (restam apenas 4 na migration legada <code>20261204120000_ProtegeAcesso.cs</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+</main>
+</body>
+</html>

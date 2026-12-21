@@ -8,6 +8,21 @@ namespace ModeloBackEndAPI.Application.Services;
 
 internal static class LeituraConta
 {
+    private static readonly Expression<Func<Conta, ContaDTO>> Projecao = conta => new ContaDTO
+    {
+        Id = conta.Id,
+        Cnpj = conta.Cnpj,
+        Agencia = conta.Agencia,
+        Numero = conta.Numero,
+        NomeCompleto = conta.NomeCompleto,
+        LocalArquivo = conta.LocalArquivo,
+        Saldo = conta.Saldo,
+        DtInclusao = conta.DtInclusao,
+        DtAlteracao = conta.DtAlteracao,
+        Situacao = Enum.Parse<Situacao>(conta.Situacao),
+        Relacionamento = Enum.Parse<Relacionamento>(conta.Relacionamento)
+    };
+
     extension(IQueryable<Conta> contas)
     {
         public IQueryable<Conta> Visiveis(Guid titularId) =>
@@ -15,26 +30,16 @@ internal static class LeituraConta
 
         public async Task<List<ContaDTO>> ProjetarAsync(CancellationToken cancellationToken)
         {
-            Expression<Func<Conta, ContaDTO>> projecao = conta => new ContaDTO
-            {
-                Id = conta.Id,
-                Cnpj = conta.Cnpj,
-                Agencia = conta.Agencia,
-                Numero = conta.Numero,
-                NomeCompleto = conta.NomeCompleto,
-                LocalArquivo = conta.LocalArquivo,
-                Saldo = conta.Saldo,
-                DtInclusao = conta.DtInclusao,
-                DtAlteracao = conta.DtAlteracao,
-                Situacao = Enum.Parse<Situacao>(conta.Situacao),
-                Relacionamento = Enum.Parse<Relacionamento>(conta.Relacionamento)
-            };
-            var registros = await contas.Select(projecao).ToListAsync(cancellationToken);
+            var registros = await contas.AsNoTracking().Select(Projecao).ToListAsync(cancellationToken);
             foreach (var conta in registros)
-                conta.LocalArquivo = conta.LocalArquivo is null ? null : RetornaArquivo.Nome(conta.LocalArquivo);
+            {
+                if (conta.LocalArquivo is not null)
+                    conta.LocalArquivo = RetornaArquivo.Nome(conta.LocalArquivo);
+            }
             return registros;
         }
     }
 
-    public static bool Ativa(this Conta conta) => conta.DtExclusao == null && conta.Situacao == nameof(Situacao.Ativa);
+    public static bool Ativa(this Conta conta) =>
+        conta.DtExclusao == null && conta.Situacao == nameof(Situacao.Ativa);
 }

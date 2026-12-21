@@ -15,6 +15,9 @@ namespace ModeloBackEndAPI.Domain.Model
         [Key]
         public int? Id { get; set; }
 
+        /// <summary>
+        /// Identificador público do titular da conta.
+        /// </summary>
         public Guid? TitularId { get; set; }
 
         /// <summary>

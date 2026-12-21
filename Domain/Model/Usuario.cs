@@ -13,8 +13,19 @@ namespace ModeloBackEndAPI.Domain.Model
         /// </summary>
         public int? Id { get; set; }
 
+        /// <summary>
+        /// Identificador público imutável do usuário usado nos tokens JWT.
+        /// </summary>
         public Guid PublicId { get; set; } = Guid.NewGuid();
+
+        /// <summary>
+        /// Identificador da sessão ativa do usuário para revogação de tokens.
+        /// </summary>
         public Guid SessionId { get; set; } = Guid.NewGuid();
+
+        /// <summary>
+        /// E-mail normalizado em maiúsculas para unicidade e busca rápida.
+        /// </summary>
         public string EmailNormalizado { get; set; } = null!;
 
         /// <summary>

@@ -9,10 +9,19 @@ using System.Text;
 
 namespace ModeloBackEndAPI.Application.Services;
 
+/// <summary>
+/// Gerencia operações de autenticação, senha e ciclo de vida de usuários.
+/// </summary>
 public sealed class UsuarioService(Contexto db, IUnitOfWork unitOfWork, IPasswordHasher<Usuario> hasher)
 {
+    /// <summary>
+    /// Normaliza um endereço de e-mail para comparação case-insensitive.
+    /// </summary>
     public static string NormalizarEmail(string email) => email.Trim().ToUpperInvariant();
 
+    /// <summary>
+    /// Busca um usuário ativo pelo seu identificador público.
+    /// </summary>
     public Task<Usuario?> PorIdentidadeAsync(Guid id, CancellationToken cancellationToken) =>
         db.Usuario.SingleOrDefaultAsync(user => user.PublicId == id && user.DtExclusao == null, cancellationToken);
 
@@ -54,11 +63,16 @@ public sealed class UsuarioService(Contexto db, IUnitOfWork unitOfWork, IPasswor
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return ResultadoExclusao.Arquivado;
         }, cancellationToken);
+
+    /// <summary>
+    /// Autentica o usuário pelas credenciais informadas, atualizando hashes legados quando necessário.
+    /// </summary>
     public async Task<Usuario?> AutenticarAsync(LoginInput input, CancellationToken cancellationToken)
     {
         var email = NormalizarEmail(input.Email);
         var usuario = await db.Usuario.SingleOrDefaultAsync(
-            user => user.EmailNormalizado == email && user.DtExclusao == null, cancellationToken);
+            user => user.EmailNormalizado == email && user.DtExclusao == null,
+            cancellationToken);
         if (usuario is null)
             return null;
 
@@ -74,6 +88,9 @@ public sealed class UsuarioService(Contexto db, IUnitOfWork unitOfWork, IPasswor
         return usuario;
     }
 
+    /// <summary>
+    /// Verifica a senha do usuário, suportando tanto o hash atual quanto o formato legado HMAC-SHA256.
+    /// </summary>
     public PasswordVerificationResult VerificarSenha(Usuario usuario, string senha)
     {
         if (usuario.SenhaHash is null)
@@ -87,12 +104,18 @@ public sealed class UsuarioService(Contexto db, IUnitOfWork unitOfWork, IPasswor
             : PasswordVerificationResult.Failed;
     }
 
+    /// <summary>
+    /// Define o hash criptográfico atual para a senha do usuário.
+    /// </summary>
     public void DefinirSenha(Usuario usuario, string senha)
     {
         usuario.SenhaHash = Encoding.UTF8.GetBytes(hasher.HashPassword(usuario, senha));
         usuario.SenhaSalt = null;
     }
 
+    /// <summary>
+    /// Converte uma entidade <see cref="Usuario"/> em <see cref="UsuarioDTO"/>.
+    /// </summary>
     public static UsuarioDTO ParaDto(Usuario usuario) => new()
     {
         Id = usuario.Id,
